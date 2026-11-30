@@ -91,6 +91,12 @@ for target in "${targets[@]}"; do
     [[ $(PATH="$home_path/bin" command -v "$command") == "$home_path/bin/$command" ]] \
       || fail "$profile Home Manager path does not resolve $command"
   done
+  # hey-axi wraps Basecamp's HEY CLI; a `hey` that is the rakyll load tester
+  # (nixpkgs' or an old `go install`) answers its JSON calls with usage text.
+  [[ $(PATH="$home_path/bin" command -v hey) == "$home_path/bin/hey" ]] \
+    || fail "$profile Home Manager path does not resolve hey"
+  [[ $(HOME=/nonexistent "$home_path/bin/hey" --version) == "hey version "* ]] \
+    || fail "$profile hey is not Basecamp's HEY CLI"
   # A hook-list tool without `setup hooks` warns on every rebuild; list it in
   # axi-tools-no-hooks instead.
   for command in $hook_commands; do
@@ -113,7 +119,7 @@ for target in "${targets[@]}"; do
   rm -f "$activation_file"
   ((activation_status == 0)) || exit "$activation_status"
 
-  models_source=$(nix eval --raw "$repo#$prefix.home.file.\".pi/agent/models.json\".source")
+  models_source=$(nix build --no-link --print-out-paths "$repo#$prefix.home.file.\".pi/agent/models.json\".source")
   [[ -L "$models_source" && "$(readlink "$models_source")" == */pi/models.json ]] \
     || fail "$profile Pi models catalog is not sourced from the repository"
   jq -e '.providers["opencode-go"].apiKey == "$OPENCODE_API_KEY"' "$repo/pi/models.json" >/dev/null \
