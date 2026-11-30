@@ -85,6 +85,25 @@
         "type": "github"
       }
     },
+    "hey-cli": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1795503840,
+        "narHash": "sha256-nRGugvRerbhh3WciBdb2AlBVUOplIDz/ci82bnuLREg=",
+        "owner": "basecamp",
+        "repo": "hey-cli",
+        "rev": "4ae75720a491d58735da47c755dbea478fc55483",
+        "type": "github"
+      },
+      "original": {
+        "owner": "basecamp",
+        "ref": "v1.14.0",
+        "repo": "hey-cli",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -227,6 +246,22 @@
     },
     "nixpkgs_2": {
       "locked": {
+        "lastModified": 1792506237,
+        "narHash": "sha256-Q/8KLB6jNfpaUN1HAedE/u/Et9feE/zYSsutBLKrCFk=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "5adc50831c259f87faeb09ddf930d43597197473",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_3": {
+      "locked": {
         "lastModified": 1795923092,
         "narHash": "sha256-zdYWShSFZpIp4U9u7wvZxNuRNkpFyy2MN5hmGOZJTs0=",
         "owner": "NixOS",
@@ -241,7 +276,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_3": {
+    "nixpkgs_4": {
       "locked": {
         "lastModified": 1791487292,
         "narHash": "sha256-tqM7xDEsaeK1p6VvRygeZ9LkQRpUUkbRT02BHv6hnTM=",
@@ -261,11 +296,12 @@
       "inputs": {
         "dibs": "dibs",
         "docker-axi": "docker-axi",
+        "hey-cli": "hey-cli",
         "home-manager": "home-manager",
         "kubernetes-axi": "kubernetes-axi",
         "nix-darwin": "nix-darwin",
         "nix-homebrew": "nix-homebrew",
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": "nixpkgs_3",
         "nixpkgs-bun": "nixpkgs-bun",
         "nixpkgs-signoff": "nixpkgs-signoff",
         "nixpkgs-unstable": "nixpkgs-unstable",
@@ -275,7 +311,7 @@
     "treehouse": {
       "inputs": {
         "flake-compat": "flake-compat_2",
-        "nixpkgs": "nixpkgs_3"
+        "nixpkgs": "nixpkgs_4"
       },
       "locked": {
         "lastModified": 1792588769,

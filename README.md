@@ -254,7 +254,8 @@ pins one dependency and whose `package-lock.json` pins its whole tree.
 `packages/npm-tool.nix` builds it with `importNpmLock`, which fetches every
 tarball by the lockfile's own integrity hash, so no `npmDepsHash` exists to
 drift. Adding a directory adds the package (`flake.nix` reads the directory).
-Treehouse is a flake input pinned to an upstream release tag, and
+Treehouse and Basecamp's HEY CLI (`hey`, which hey-axi wraps) are flake inputs
+pinned to upstream release tags, and
 `kubernetes-axi`/`docker-axi` (no releases, no npm) track their default
 branch through `flake.lock`.
 
@@ -274,7 +275,7 @@ Updates arrive as pull requests:
 
 Merged updates are not activated automatically: run `just rebuild`. Roll back
 with a revert PR, or locally with `sudo darwin-rebuild --rollback`. Do not use
-the tools' own updaters (`treehouse update`, `lavish-axi update`, ...) on these
+the tools' own updaters (`treehouse update`, `hey upgrade`, `lavish-axi update`, ...) on these
 installs; they would fight the pins.
 
 ### M87 GitHub discovery

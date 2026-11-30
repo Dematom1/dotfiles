@@ -56,6 +56,11 @@
     # follow nixpkgs: upstream builds and tests only against its own pin.
     treehouse.url = "github:kunchenguid/treehouse/v3.1.5";
 
+    # Basecamp's HEY CLI (`hey`), the command hey-axi wraps; hey-axi needs v1.8.0
+    # or newer. nixpkgs' `hey` is an unrelated HTTP load tester. Same release-tag
+    # pin and daily bump as treehouse above.
+    hey-cli.url = "github:basecamp/hey-cli/v1.14.0";
+
     # Upstream owns the vendor hash and release version stamp.
     dibs.url = "github:Dematom1/dibs/v0.2.7";
 
@@ -67,7 +72,7 @@
     nixpkgs-signoff.url = "github:NixOS/nixpkgs/fc51889f81924f15fba77a3c0b79cfb3f78fe0d4";
   };
 
-  outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs, nixpkgs-unstable, nixpkgs-bun, nixpkgs-signoff, kubernetes-axi, docker-axi, treehouse, dibs }:
+  outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs, nixpkgs-unstable, nixpkgs-bun, nixpkgs-signoff, kubernetes-axi, docker-axi, treehouse, hey-cli, dibs }:
   let
     supportedSystems = [
       "aarch64-darwin"
@@ -91,6 +96,7 @@
         kubernetes-axi = final.callPackage ./packages/node-source-tool.nix { src = kubernetes-axi; };
         docker-axi = final.callPackage ./packages/node-source-tool.nix { src = docker-axi; };
         treehouse = treehouse.packages.${final.stdenv.hostPlatform.system}.default;
+        hey-cli = hey-cli.packages.${final.stdenv.hostPlatform.system}.default;
         dibs = dibs.packages.${final.stdenv.hostPlatform.system}.default;
         # dibs create shims (v0.2.7 docs/shims.md) for docker, kind, k3d, orb and orbctl.
         # Upstream's script runs whatever `dibs` is on PATH under DIBS_TASK; pin it to
@@ -216,7 +222,7 @@
       let
         pkgs = pkgsFor system;
       in nixpkgs.lib.genAttrs npmTools (name: pkgs.${name}) // {
-        inherit (pkgs) kubernetes-axi docker-axi treehouse claude-swap;
+        inherit (pkgs) kubernetes-axi docker-axi treehouse hey-cli claude-swap;
         default = pkgs.kubernetes-axi;
       } // nixpkgs.lib.optionalAttrs pkgs.stdenv.isDarwin {
         inherit (pkgs) signoff dibs dibs-shims;
