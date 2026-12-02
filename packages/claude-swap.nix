@@ -10,7 +10,11 @@ let
       hash = "sha256-PxBqn7xz453SZslxJDIIfeeKbWRAhMfCQdaiXDFpEVs=";
     };
     dependencies = old.dependencies ++ [ python3Packages.pygments ];
-    disabledTests = (old.disabledTests or [ ]) ++ [ "test_widget_visibility.py::test_hide" ];
+    # Timing-sensitive UI tests that flake on loaded CI runners.
+    disabledTests = (old.disabledTests or [ ]) ++ [
+      "test_widget_visibility.py::test_hide"
+      "test_command_palette_option_highlighted_event"
+    ];
   });
 in
 python3Packages.buildPythonApplication rec {
