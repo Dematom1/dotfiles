@@ -936,6 +936,13 @@ The runtime uses a selective diagnostics policy:
   dotfiles checkout location. That JavaScript entrypoint passes
   `--no-usage-statistics` to the MCP server. The vendor opt-out environment
   variable is also exported for direct invocations.
+- Launched browsers use Chrome for Testing, not the installed Chrome: a
+  killed launch of the installed Chrome leaks a
+  `com.google.Chrome.code_sign_clone` copy. Activation installs the current
+  stable build into `~/.cache/puppeteer` and refreshes the
+  `~/.cache/puppeteer/chrome/current` link that
+  `CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH` points through; a failed download
+  only warns and keeps the previous build.
 - Clawdbot is intentionally retired. It is not a package, bootstrap dependency,
   or launch service in this repository and must not be added back without an
   explicit decision.

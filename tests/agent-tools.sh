@@ -13,6 +13,7 @@ jq -e '((.mcp // {}) | has("memtrace") | not)' \
   || fail "OpenCode configuration still registers a removed agent integration"
 
 bash "$repo/tests/claude-native-install.sh"
+bash "$repo/tests/chrome-for-testing.sh"
 
 system=$(nix eval --impure --raw --expr 'builtins.currentSystem')
 bash_bin=$(command -v bash)
