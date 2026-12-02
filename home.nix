@@ -168,6 +168,8 @@ in
     # route it through the tracked launcher that passes the explicit opt-out.
     CHROME_DEVTOOLS_AXI_MCP_PATH = "${chromeDevtoolsMcp}/bin/chrome-devtools-mcp";
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1";
+    # Chrome for Testing, kept current by home.activation.chromeForTesting.
+    CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH = "${config.home.homeDirectory}/.cache/puppeteer/chrome/current/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
   };
 
   # Edit-in-place: the real files stay in the repo, ~ just points at them
@@ -241,6 +243,13 @@ in
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       PATH="${lib.makeBinPath [ pkgs.curl pkgs.coreutils pkgs.gnused ]}:/usr/bin:/bin:/usr/sbin:/sbin" \
         DRY_RUN="''${DRY_RUN+1}" ${pkgs.bash}/bin/bash ${./scripts/install-claude-native.sh}
+    ''
+  );
+
+  home.activation.chromeForTesting = lib.mkIf pkgs.stdenv.isDarwin (
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      PATH="${lib.makeBinPath [ pkgs.nodejs_24 ]}:/usr/bin:/bin:/usr/sbin:/sbin" \
+        DRY_RUN="''${DRY_RUN+1}" ${pkgs.bash}/bin/bash ${./scripts/install-chrome-for-testing.sh}
     ''
   );
 

@@ -117,6 +117,8 @@ for profile_user in personal:laszlohoranszky work:laszlo; do
     || fail "$profile profile did not select the Nix-managed chrome-devtools-mcp launcher"
   [[ $launcher != *"/Users/"*"/Code/dotfiles"* ]] \
     || fail "$profile profile browser launcher depends on a source checkout path"
+  [[ $(nix_value "$prefix.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH") == "/Users/$user/.cache/puppeteer/chrome/current/"*"/Google Chrome for Testing" ]] \
+    || fail "$profile profile does not launch Chrome for Testing through the current link"
   [[ $(nix eval --raw "$repo#darwinConfigurations.$profile.config.homebrew.casks" \
     --apply 'casks: builtins.concatStringsSep "," (map (cask: cask.name) casks)') == \
     *"automic-vault/isotopes/automic-vault"* ]] \
