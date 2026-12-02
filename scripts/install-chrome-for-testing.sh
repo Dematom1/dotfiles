@@ -28,4 +28,6 @@ dir=$(npx -y @puppeteer/browsers@3.3.0 install chrome@stable --path "$cache" \
   || skip "@puppeteer/browsers install exited $?"
 [[ $dir == mac_arm-* && -d "$cache/chrome/$dir" ]] || skip "unexpected install result '$dir'"
 # Swap the link with a rename so a running launch never sees it missing.
-ln -sfn "$dir" "$current.tmp" && mv -fh "$current.tmp" "$current" || skip "could not update $current"
+if ! ln -sfn "$dir" "$current.tmp" || ! mv -fh "$current.tmp" "$current"; then
+  skip "could not update $current"
+fi
