@@ -52,6 +52,61 @@ git -C "$managed" worktree add -q -b fm-isolated "$isolated"
 mkdir -p "$isolated/subdir"
 ln -s "$unregistered" "$fm_home/projects/spoof"
 
+# Infinitary task copies: source is the approved plan to trust copies of clones
+# owned by dematom-labs or Dematom1 on GitHub.
+inf_root="$test_home/Library/Application Support/infinitary/worktrees"
+mkdir -p "$inf_root"
+inf_clone="$tmp/inf-clone"
+init_repo "$inf_clone"
+git -C "$inf_clone" remote set-url origin git@github.com:Dematom1/dotfiles.git
+inf_copy() {
+  local clone=$1 id=$2 branch=$3
+  git -C "$clone" worktree add -q -b "$branch" "$inf_root/$id"
+  git -C "$clone" config "branch.$branch.infinitaryTask" "$id"
+}
+inf_copy "$inf_clone" aaaaaaa1 inf/ok
+mkdir -p "$inf_root/aaaaaaa1/subdir"
+# Pull request takeover: the copy sits on a branch other than the marked one.
+inf_copy "$inf_clone" aaaaaaa2 inf/takeover
+git -C "$inf_root/aaaaaaa2" switch -q -c pr-branch
+inf_labs="$tmp/inf-labs"
+init_repo "$inf_labs"
+git -C "$inf_labs" remote set-url origin https://github.com/dematom-labs/hearthwell.git
+inf_copy "$inf_labs" aaaaaaa3 inf/labs
+inf_other="$tmp/inf-other"
+init_repo "$inf_other"
+inf_copy "$inf_other" aaaaaaa4 inf/other
+inf_multi="$tmp/inf-multi"
+init_repo "$inf_multi"
+git -C "$inf_multi" remote set-url origin https://github.com/dematom-labs/multi.git
+git -C "$inf_multi" config --add remote.origin.url https://github.com/example/multi.git
+inf_copy "$inf_multi" aaaaaaa5 inf/multi
+inf_unmarked="$tmp/inf-unmarked"
+init_repo "$inf_unmarked"
+git -C "$inf_unmarked" remote set-url origin https://github.com/dematom-labs/unmarked.git
+git -C "$inf_unmarked" worktree add -q -b inf/unmarked "$inf_root/aaaaaaa6"
+inf_wrongid="$tmp/inf-wrongid"
+init_repo "$inf_wrongid"
+git -C "$inf_wrongid" remote set-url origin https://github.com/dematom-labs/wrongid.git
+git -C "$inf_wrongid" worktree add -q -b inf/wrongid "$inf_root/aaaaaaa7"
+git -C "$inf_wrongid" config branch.inf/wrongid.infinitaryTask bbbbbbb7
+inf_badname="$tmp/inf-badname"
+init_repo "$inf_badname"
+git -C "$inf_badname" remote set-url origin https://github.com/dematom-labs/badname.git
+inf_copy "$inf_badname" notahexid inf/badname
+inf_lookalike="$tmp/inf-lookalike"
+init_repo "$inf_lookalike"
+git -C "$inf_lookalike" remote set-url origin https://github.com/dematom-labs-evil/lookalike.git
+inf_copy "$inf_lookalike" aaaaaaa8 inf/lookalike
+# A marked directory the clone's worktree list does not know about.
+inf_orphan="$tmp/inf-orphan"
+init_repo "$inf_orphan"
+git -C "$inf_orphan" remote set-url origin https://github.com/dematom-labs/orphan.git
+git -C "$inf_orphan" config branch.inf/orphan.infinitaryTask aaaaaaa9
+git -C "$inf_orphan" branch inf/orphan
+git -C "$inf_orphan" worktree add -q -b other-orphan "$tmp/inf-orphan-real"
+mv "$tmp/inf-orphan-real" "$inf_root/aaaaaaa9"
+
 vendor="$tmp/vendor-av"
 args_log="$tmp/vendor-args"
 git_env=()
@@ -130,6 +185,18 @@ for mode in explicit unset empty; do
   run_allowed "$isolated/subdir" task-1
   run_allowed "$tmp/isolated-link/subdir" task-1
 
+  run_allowed "$inf_root/aaaaaaa1"
+  run_allowed "$inf_root/aaaaaaa1/subdir"
+  run_allowed "$inf_root/aaaaaaa2"
+  run_allowed "$inf_root/aaaaaaa3"
+  expect_denied "$inf_root/aaaaaaa4" "Infinitary copy of a clone owned by someone else"
+  expect_denied "$inf_root/aaaaaaa5" "Infinitary copy of a clone with two origins"
+  expect_denied "$inf_root/aaaaaaa6" "Infinitary copy without the task mark"
+  expect_denied "$inf_root/aaaaaaa7" "Infinitary copy marked for another task"
+  expect_denied "$inf_root/notahexid" "Infinitary copy with a non-hex name"
+  expect_denied "$inf_root/aaaaaaa8" "Infinitary copy of a lookalike owner"
+  expect_denied "$inf_root/aaaaaaa9" "Infinitary copy not listed by the clone"
+  expect_denied "$inf_clone" "main clone of an Infinitary project"
   run_allowed "$infrastructure/subdir"
   expect_denied "$infrastructure" "task-marked canonical infrastructure" task-1
   expect_denied "$arbitrary" "arbitrary directory"

@@ -118,7 +118,67 @@ canonical_infrastructure_project() {
   esac
 }
 
+# An Infinitary task copy of a clone owned by dematom-labs or Dematom1 on GitHub.
+# Infinitary writes branch.<name>.infinitaryTask=<task id> into the clone's own
+# Git settings when it makes the copy. No environment variable is consulted, and
+# the copy's current branch is ignored because pull request takeovers use the
+# pull request's branch.
+infinitary_task_copy() {
+  local root=$1 home_root worktrees parent id common clone origin lowered
+  local listed=0 record key mark branch
+  home_root=$(absolute_dir "$HOME") || return 1
+  same_path "$home_root" "$HOME" || return 1
+  worktrees="$HOME/Library/Application Support/infinitary/worktrees"
+  contains_symlink "$worktrees" && return 1
+  parent=${root%/*}
+  id=${root##*/}
+  same_path "$parent" "$worktrees" || return 1
+  case "$id" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) return 1 ;;
+  esac
+  [ -f "$root/.git" ] || return 1
+  [ ! -L "$root/.git" ] || return 1
+  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  common=$(absolute_dir "$common") || return 1
+  case "$common" in */.git) clone=${common%/.git} ;; *) return 1 ;; esac
+  project_identity "$clone" || return 1
+  origin=$(git -C "$clone" config --local --no-includes --get-all remote.origin.url 2>/dev/null) || return 1
+  case "$origin" in ''|*$'\n'*) return 1 ;; esac
+  lowered=$(printf '%s' "$origin" | tr 'A-Z' 'a-z')
+  case "$lowered" in
+    git@github.com:dematom-labs/*|https://github.com/dematom-labs/*) ;;
+    git@github.com:dematom1/*|https://github.com/dematom1/*) ;;
+    *) return 1 ;;
+  esac
+  case "${lowered#*github.com?}" in */*/*|*[!a-z0-9./_-]*) return 1 ;; esac
+  while IFS= read -r -d '' record; do
+    [ "$record" = "worktree $root" ] && listed=1
+  done < <(git -C "$clone" worktree list --porcelain -z 2>/dev/null)
+  [ "$listed" -eq 1 ] || return 1
+  while IFS= read -r -d '' record; do
+    key=${record%%$'\n'*}
+    mark=${record#*$'\n'}
+    [ "$mark" = "$id" ] || continue
+    branch=${key#branch.}
+    branch=${branch%.infinitarytask}
+    git -C "$clone" show-ref --verify --quiet "refs/heads/$branch" && return 0
+  done < <(git -C "$clone" config --local --no-includes --null --get-regexp '^branch\..*\.infinitarytask$' 2>/dev/null)
+  return 1
+}
+
 [ -x "$AV_VENDOR_CLI" ] || fail "the signed vendor CLI is not executable"
+PWD_PHYSICAL=$(pwd -P) || fail "working directory cannot be resolved"
+contains_symlink "$PWD_PHYSICAL" && fail "working directory contains a symlink"
+
+CURRENT_ROOT=$(git -C "$PWD_PHYSICAL" rev-parse --path-format=absolute --show-toplevel 2>/dev/null) ||
+  fail "working directory is not a Git worktree"
+CURRENT_ROOT=$(absolute_dir "$CURRENT_ROOT") || fail "Git worktree root cannot be resolved"
+
+if infinitary_task_copy "$CURRENT_ROOT"; then
+  exec "$AV_VENDOR_CLI" "$@"
+fi
+
 FM_HOME=${FM_HOME:-${HOME:?}/agent-workspace}
 [ "${FM_HOME#/}" != "$FM_HOME" ] || fail "Firstmate home must be absolute"
 [ ! -L "$FM_HOME" ] || fail "Firstmate home is a symlink"
@@ -136,13 +196,6 @@ for path in "$DATA" "$PROJECTS" "$STATE" "$REGISTRY"; do
   [ ! -L "$path" ] || fail "Firstmate identity path is a symlink"
 done
 [ -f "$REGISTRY" ] || fail "Firstmate project registry is missing"
-
-PWD_PHYSICAL=$(pwd -P) || fail "working directory cannot be resolved"
-contains_symlink "$PWD_PHYSICAL" && fail "working directory contains a symlink"
-
-CURRENT_ROOT=$(git -C "$PWD_PHYSICAL" rev-parse --path-format=absolute --show-toplevel 2>/dev/null) ||
-  fail "working directory is not a Git worktree"
-CURRENT_ROOT=$(absolute_dir "$CURRENT_ROOT") || fail "Git worktree root cannot be resolved"
 
 # Task-free availability rules: README.md, "Firstmate project availability".
 if registered_project "$CURRENT_ROOT" || canonical_project "$CURRENT_ROOT"; then

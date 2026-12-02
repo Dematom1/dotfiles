@@ -808,6 +808,18 @@ linked worktrees, forks, and other remote spellings are rejected. Git environmen
 overrides cannot redirect repository discovery or origin checks. A task marker
 disables this exception.
 
+An Infinitary task copy is allowed without any Firstmate state when the Git
+root passes four checks. It is exactly
+`$HOME/Library/Application Support/infinitary/worktrees/<8 hex digits>` with no
+symlink components and a physical `$HOME`. It is a linked worktree that its
+clone's own Git record lists at that exact path. The clone's local Git settings
+hold `branch.<name>.infinitaryTask` equal to the folder name for a branch that
+exists, which Infinitary writes when it makes the copy. The clone is a real
+checkout whose single `origin` is a GitHub repository under `dematom-labs` or
+`Dematom1`. No environment variable counts as proof, and the copy's current
+branch is ignored because pull request takeovers sit on the pull request's
+branch.
+
 Apart from these canonical-copy exceptions, the gate rejects unregistered
 clones and arbitrary repositories. It also rejects symlinks in registered
 identity paths, and repositories that merely share a basename or remote URL.
