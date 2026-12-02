@@ -13,12 +13,13 @@ jq -e '((.mcp // {}) | has("memtrace") | not)' \
   || fail "OpenCode configuration still registers a removed agent integration"
 
 bash "$repo/tests/claude-native-install.sh"
-bash "$repo/tests/chrome-for-testing.sh"
 
 system=$(nix eval --impure --raw --expr 'builtins.currentSystem')
 bash_bin=$(command -v bash)
 case "$system" in
   aarch64-darwin)
+    # The installer is Darwin-only (home.nix gates it); it relies on BSD mv -h.
+    bash "$repo/tests/chrome-for-testing.sh"
     targets=(
       'personal:darwinConfigurations.personal.config.home-manager.users.laszlohoranszky'
       'work:darwinConfigurations.work.config.home-manager.users.laszlo'
