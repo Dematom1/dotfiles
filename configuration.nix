@@ -124,8 +124,10 @@ in
       "opensuperwhisper"
       "agentsview"
       "antigravity"
-      # A Homebrew copy updates through `brew upgrade`, not its in-app updater,
-      # and never `--zap`: the zap trashes its saved work in Application Support.
+      # Activation installs but never upgrades it (`--no-upgrade`): an upgrade
+      # quits the running app, and with it any rebuild started from inside it.
+      # Upgrade with the command its update notice shows. Never uninstall with
+      # `--zap`: the zap trashes its saved work in Application Support.
       "infinitary-labs/tap/infinitary"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
