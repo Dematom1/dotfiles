@@ -109,6 +109,7 @@ in
     ];
     taps = [
       "kunchenguid/tap"
+      "infinitary-labs/tap"
     ];
     casks = [
       "wezterm"
@@ -122,6 +123,12 @@ in
       "postico"
       "opensuperwhisper"
       "agentsview"
+      "antigravity"
+      # Activation installs but never upgrades it (`--no-upgrade`): an upgrade
+      # quits the running app, and with it any rebuild started from inside it.
+      # Upgrade with the command its update notice shows. Never uninstall with
+      # `--zap`: the zap trashes its saved work in Application Support.
+      "infinitary-labs/tap/infinitary"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
       # The cask owns the app; postActivation copies its signed binary to
