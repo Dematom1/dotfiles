@@ -109,6 +109,7 @@ in
     ];
     taps = [
       "kunchenguid/tap"
+      "infinitary-labs/tap"
     ];
     casks = [
       "wezterm"
@@ -122,6 +123,10 @@ in
       "postico"
       "opensuperwhisper"
       "agentsview"
+      "antigravity"
+      # A Homebrew copy updates through `brew upgrade`, not its in-app updater,
+      # and never `--zap`: the zap trashes its saved work in Application Support.
+      "infinitary-labs/tap/infinitary"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
       # The cask owns the app; postActivation copies its signed binary to
