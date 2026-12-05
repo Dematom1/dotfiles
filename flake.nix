@@ -54,7 +54,7 @@
     # bump is a tag edit plus `nix flake lock`, which
     # .github/workflows/flake-update.yml does daily. It deliberately does not
     # follow nixpkgs: upstream builds and tests only against its own pin.
-    treehouse.url = "github:kunchenguid/treehouse/v3.1.5";
+    treehouse.url = "github:kunchenguid/treehouse/v3.1.8";
 
     # Basecamp's HEY CLI (`hey`), the command hey-axi wraps; hey-axi needs v1.8.0
     # or newer. nixpkgs' `hey` is an unrelated HTTP load tester. Same release-tag
