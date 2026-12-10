@@ -32,6 +32,7 @@ scan_generated_zsh() {
   set +e
   # The child zsh expands $1 to the scanner path passed after --.
   # shellcheck disable=SC2016
+  # shellcheck disable=SC2016
   if [[ -n $generated_zdot ]]; then
     scan_output=$(cd "$canonical_root" && ZDOTDIR="$generated_zdot" "$zsh_bin" -lic 'exec "$1" scan --json' \
       -- "$scanner" 2>/dev/null)
@@ -126,8 +127,14 @@ for profile_user in personal:laszlohoranszky work:laszlo; do
   [[ $(nix eval --raw "$repo#darwinConfigurations.$profile.config.home-manager.users.$user.home.sessionPath" \
     --apply 'paths: builtins.concatStringsSep ":" paths') == *"/usr/local/bin"* ]] \
     || fail "$profile profile does not expose the Automic Vault CLI location on PATH"
-  av_sync=$(nix eval --raw --impure --expr \
-    "(import $repo/configuration.nix { pkgs = {}; username = \"$user\"; }).system.activationScripts.postActivation.text")
+  # The checkout path reaches Nix through the environment, not the expression
+  # text: an unquoted Nix path literal splits at spaces, as in worktrees under
+  # ~/Library/Application Support.
+  av_sync=$(DOTFILES_REPO="$repo" DOTFILES_USER="$user" nix eval --raw --impure --expr '
+    (import (builtins.getEnv "DOTFILES_REPO" + "/configuration.nix") {
+      pkgs = {};
+      username = builtins.getEnv "DOTFILES_USER";
+    }).system.activationScripts.postActivation.text')
   python3 "$repo/tests/av-sync.py" <<<"$av_sync" \
     || fail "$profile profile failed Automic Vault synchronization regressions"
   alias_names=$(nix eval --raw "$repo#darwinConfigurations.$profile.config.home-manager.users.$user.programs.zsh.shellAliases" \
