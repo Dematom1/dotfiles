@@ -179,7 +179,9 @@ chmod +x "$failure_m87"
 failure_state="$m87_sandbox/failure-state"
 mkdir -p "$failure_state"
 touch "$failure_state/m87.sqlite"
-failure_config=${m87_config//"$m87_package/bin/m87"/"$failure_m87"}
+# The stub path lands in shell code, so it goes in as one shell word: the repo
+# may sit under a path with spaces, such as ~/Library/Application Support.
+failure_config=${m87_config//"$m87_package/bin/m87"/"$(printf '%q' "$failure_m87")"}
 set +e
 failure_output=$(M87_STATE_DIR="$failure_state" DRY_RUN_CMD='' \
   bash -euo pipefail -c "$failure_config" 2>&1)

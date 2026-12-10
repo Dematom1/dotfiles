@@ -56,9 +56,16 @@ scan_generated_zsh() {
     echo "$profile profile generated zsh configuration triggers a repository-owned Automic Vault warning" >&2
     return 1
   fi
+  # The macOS detector also reports the PATH of every process running at scan
+  # time, so those findings follow whatever else runs on the machine and differ
+  # between the baseline and profile scans minutes apart. The profile's own
+  # PATH is judged by the zsh findings above; the launchd PATH findings that
+  # share the macOS source stay in the comparison.
   scan_external_summary=$(jq -c '
     [.findings[]
       | select(.source != "zsh" and .source != "bash+zsh")
+      | select(.source != "macOS"
+          or ((.explanation // "") | startswith("Observed user process PATH") | not))
       | {source, severity}]
     | group_by([.source, .severity])
     | map({source: .[0].source, severity: .[0].severity, count: length})
@@ -126,8 +133,14 @@ for profile_user in personal:laszlohoranszky work:laszlo; do
   [[ $(nix eval --raw "$repo#darwinConfigurations.$profile.config.home-manager.users.$user.home.sessionPath" \
     --apply 'paths: builtins.concatStringsSep ":" paths') == *"/usr/local/bin"* ]] \
     || fail "$profile profile does not expose the Automic Vault CLI location on PATH"
-  av_sync=$(nix eval --raw --impure --expr \
-    "(import $repo/configuration.nix { pkgs = {}; username = \"$user\"; }).system.activationScripts.postActivation.text")
+  # The checkout path reaches Nix through the environment, not the expression
+  # text: an unquoted Nix path literal splits at spaces, as in worktrees under
+  # ~/Library/Application Support.
+  av_sync=$(DOTFILES_REPO="$repo" DOTFILES_USER="$user" nix eval --raw --impure --expr '
+    (import (builtins.getEnv "DOTFILES_REPO" + "/configuration.nix") {
+      pkgs = {};
+      username = builtins.getEnv "DOTFILES_USER";
+    }).system.activationScripts.postActivation.text')
   python3 "$repo/tests/av-sync.py" <<<"$av_sync" \
     || fail "$profile profile failed Automic Vault synchronization regressions"
   alias_names=$(nix eval --raw "$repo#darwinConfigurations.$profile.config.home-manager.users.$user.programs.zsh.shellAliases" \
