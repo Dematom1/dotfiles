@@ -1,0 +1,7 @@
+{
+  "name": "dotfiles-cf-package",
+  "private": true,
+  "dependencies": {
+    "cf": "1.0.0"
+  }
+}
