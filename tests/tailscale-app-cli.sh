@@ -19,8 +19,14 @@ printf '%s\0' "$@" > "$ARGS_FILE"
 exit "$APP_STATUS"
 EOF
 chmod +x "$tmp/app-cli"
-sed "s#/Applications/Tailscale.app/Contents/MacOS/Tailscale#$tmp/app-cli#g" \
-  "$wrapper" > "$tmp/tailscale"
+# The stub path lands in shell code, so it goes in as one shell word: the repo
+# may sit under a path with spaces, such as ~/Library/Application Support.
+app_cli_word=$(printf '%q' "$tmp/app-cli")
+wrapper_text=$(<"$wrapper")
+[[ $wrapper_text == *"/Applications/Tailscale.app/Contents/MacOS/Tailscale"* ]] \
+  || fail "tailscale wrapper does not call the Tailscale app CLI"
+printf '%s\n' "${wrapper_text//\/Applications\/Tailscale.app\/Contents\/MacOS\/Tailscale/"$app_cli_word"}" \
+  > "$tmp/tailscale"
 chmod +x "$tmp/tailscale"
 
 for expected_status in 0 42; do
