@@ -120,7 +120,7 @@ in
     # AXI agent tools (https://axi.md); the justfile lists define hook ownership
     gh-axi chrome-devtools-axi tasks-axi quota-axi pg-axi docker-axi npm-axi
     pypi-axi homebrew-axi jev-axi bun-axi hetzner-axi argocd-axi argo-workflows-axi datadog-axi terraform-axi search-console-axi
-    linear-axi hey-axi hey-cli lavish-axi k8s-axi
+    linear-axi hey-axi hey-cli lavish-axi k8s-axi cf
     # dev / build
     neovim gh prek cmake lld luarocks protobuf shellcheck actionlint grype syft
     nodejs_24 (lib.hiPrio pkgs.npm-cli) bun python311 go uv memray
