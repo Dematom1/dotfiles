@@ -10,8 +10,8 @@ covers everything that switch would build, without the switch.
 - The account guard: `darwinConfigurations.<profile>.config.system.primaryUser`
   must equal `id -un`.
 - The `darwinConfigurations.<profile>.system` closure builds.
-- The flake `checks.<arch>.*` build: `kubernetes-axi-doctor`,
-  `agent-tools-layout`, and `signoff-install`.
+- The flake `checks.<arch>.*` build. `infinitary-unmanaged` checks that both Mac
+  profiles omit Infinitary casks and preserve undeclared Homebrew packages.
 - The generated `activate` program is the exact program `darwin-rebuild switch`
   executes; its Home Manager activation headers give execution order. The check
   requires `writeBoundary` -> `m87GithubDiscovery` -> `m87DaemonHandoff` ->

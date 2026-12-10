@@ -140,6 +140,9 @@ declared in the shared or selected host configuration are preserved. It never
 uses `uninstall` or `zap` for cleanup: a cask's zap stanza trashes paths it may
 share with other installs, as the claude-code cask did with native Claude Code's `~/.local/bin/claude` and `~/.claude.json`.
 
+Install and update Infinitary separately. Neither Mac profile manages its cask,
+so `just rebuild` leaves an existing installation and its channel alone.
+
 On macOS, `home.nix` adds `/opt/homebrew/bin` to the Home Manager session path
 and to interactive and non-interactive zsh shells, including terminals launched
 from Rex. The ordering policy in [zsh/path-order.zsh](zsh/path-order.zsh) still

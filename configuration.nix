@@ -109,8 +109,9 @@ in
     ];
     taps = [
       "kunchenguid/tap"
-      "infinitary-labs/tap"
     ];
+    # Keep Infinitary out of this list: --no-upgrade does not prevent Bundle
+    # from attempting an install over a copy it does not manage.
     casks = [
       "wezterm"
       # Claude Code is deliberately not a cask: its native install in
@@ -124,11 +125,6 @@ in
       "opensuperwhisper"
       "agentsview"
       "antigravity"
-      # Activation installs but never upgrades it (`--no-upgrade`): an upgrade
-      # quits the running app, and with it any rebuild started from inside it.
-      # Upgrade with the command its update notice shows. Never uninstall with
-      # `--zap`: the zap trashes its saved work in Application Support.
-      "infinitary-labs/tap/infinitary"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
       # The cask owns the app; postActivation copies its signed binary to

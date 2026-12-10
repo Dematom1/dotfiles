@@ -271,6 +271,21 @@
           mkdir "$out"
         '';
       } // nixpkgs.lib.optionalAttrs pkgs.stdenv.isDarwin {
+        # Rebuild must leave an existing Infinitary install and its channel alone.
+        infinitary-unmanaged =
+          let
+            inherit (nixpkgs) lib;
+            isInfinitary = cask:
+              let name = lib.last (lib.splitString "/" cask.name);
+              in name == "infinitary" || lib.hasPrefix "infinitary@" name;
+            leavesInfinitaryAlone = profile:
+              let homebrew = self.darwinConfigurations.${profile}.config.homebrew;
+              in homebrew.onActivation.cleanup == "none" && !(lib.any isInfinitary homebrew.casks);
+          in
+          assert lib.assertMsg (lib.all leavesInfinitaryAlone [ "personal" "work" ])
+            "Darwin profiles must leave Infinitary outside Homebrew activation and preserve undeclared casks";
+          pkgs.runCommand "infinitary-unmanaged" { } ''touch "$out"'';
+
         dibs-version = pkgs.runCommand "dibs-version" { } ''
           ${pkgs.dibs}/bin/dibs --version > "$out"
           test "$(cat "$out")" = "${pkgs.dibs.version}"
