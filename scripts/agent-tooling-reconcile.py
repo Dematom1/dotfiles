@@ -168,7 +168,12 @@ class Run:
         note(f"removed {path} ({why})")
 
     def command(
-        self, argv: list[str], why: str, timeout: int = 120, cwd: Path | None = None
+        self,
+        argv: list[str],
+        why: str,
+        timeout: int = 120,
+        cwd: Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> bool:
         if self.dry_run:
             note(f"would run: {' '.join(argv)}")
@@ -180,6 +185,7 @@ class Run:
             result = subprocess.run(
                 argv,
                 cwd=cwd or HOME,
+                env=env,
                 timeout=timeout,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
@@ -621,8 +627,14 @@ def install_skills(run: Run, manifest: dict, refresh: bool) -> None:
             *source["agents"],
             "--copy",
         ]
+        # The skills CLI puts Claude Code skills in $CLAUDE_CONFIG_DIR/skills.
+        # Agent sessions point that at their own private directory, so pin it
+        # to the root checked above or every run reinstalls into the wrong place.
         run.command(
-            argv, "install skills" if missing else "refresh skills", INSTALL_TIMEOUT
+            argv,
+            "install skills" if missing else "refresh skills",
+            INSTALL_TIMEOUT,
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(roots["claude"][0].parent)},
         )
 
 
