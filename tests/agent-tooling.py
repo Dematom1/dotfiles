@@ -81,7 +81,9 @@ with open(os.environ["FAKE_LOG"], "a") as log:
 skills = args[args.index("--skill") + 1:args.index("-g")]
 agents = args[args.index("--agent") + 1:args.index("--copy")]
 home = pathlib.Path(os.environ["HOME"])
-roots = [home / ".agents/skills"] + ([home / ".claude/skills"] if "claude-code" in agents else [])
+# Like the real skills CLI, Claude Code skills follow CLAUDE_CONFIG_DIR.
+claude = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR", "").strip() or home / ".claude")
+roots = [home / ".agents/skills"] + ([claude / "skills"] if "claude-code" in agents else [])
 for root in roots:
     for skill in skills:
         (root / skill).mkdir(parents=True, exist_ok=True)
@@ -1352,6 +1354,37 @@ with tempfile.TemporaryDirectory(dir=repo, prefix=".agent-tooling-") as director
     check(
         result.stderr.count(reauth) == 1,
         f"re-authentication notice not repeated: {result.stderr}",
+    )
+
+    # `just update-skills` run from an agent session whose CLAUDE_CONFIG_DIR is
+    # private must still install into the Claude skill root it reconciles.
+    session_home = root / "session/home"
+    session_home.mkdir(parents=True)
+    session_config = root / "session/claude-config"
+    reconcile(
+        session_home,
+        bin_dir,
+        state,
+        root / "session/calls.log",
+        "--refresh-skills",
+        config_dir=session_config,
+    )
+    claude_skills = {
+        s
+        for source in manifest["skills"]["sources"]
+        if "claude-code" in source["agents"]
+        for s in source["skills"]
+    }
+    session_skills = session_home / ".claude/skills"
+    installed = {p.name for p in session_skills.iterdir()} if session_skills.is_dir() else set()
+    check(
+        installed == claude_skills,
+        f"skill refresh installed {sorted(installed)} under HOME/.claude/skills, "
+        f"expected {sorted(claude_skills)}",
+    )
+    check(
+        not (session_config / "skills").exists(),
+        "skill refresh installed Claude skills into the session's CLAUDE_CONFIG_DIR",
     )
 
     integrations = root / "integrations"
