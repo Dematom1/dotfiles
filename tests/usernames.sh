@@ -32,7 +32,6 @@ scan_generated_zsh() {
   set +e
   # The child zsh expands $1 to the scanner path passed after --.
   # shellcheck disable=SC2016
-  # shellcheck disable=SC2016
   if [[ -n $generated_zdot ]]; then
     scan_output=$(cd "$canonical_root" && ZDOTDIR="$generated_zdot" "$zsh_bin" -lic 'exec "$1" scan --json' \
       -- "$scanner" 2>/dev/null)
