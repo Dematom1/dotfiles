@@ -224,6 +224,11 @@ setup-firstmate:
     mkdir -p "$HOME/.local/bin"
     npm config set prefix "$HOME/.local"
 
+    echo "==> Antigravity CLI"
+    if ! command -v antigravity >/dev/null 2>&1; then
+      curl -fsSL https://antigravity.google/cli/install.sh | bash
+    fi
+
     echo "==> Pi + Herdr"
     npm install -g --ignore-scripts @earendil-works/pi-coding-agent
     curl -fsSL https://herdr.dev/install.sh | sh
