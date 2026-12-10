@@ -112,11 +112,17 @@ EOF
 EOF
   chmod +x "$fake_av" "$fake_target" "$fake_regular_pi"
 
+  # The stub paths land in shell code, so each goes in as one shell word: the
+  # repo may sit under a path with spaces, such as ~/Library/Application Support.
   rendered="$tmp/pi-signed"
-  sed \
-    -e "s#/usr/local/bin/av#$fake_av#g" \
-    -e "s#/Applications/Pi Launcher.app/Contents/MacOS/pi-launcher#$fake_target#g" \
-    "$entrypoint" > "$rendered"
+  real_av=/usr/local/bin/av
+  real_target="'/Applications/Pi Launcher.app/Contents/MacOS/pi-launcher'"
+  entrypoint_text=$(<"$entrypoint")
+  [[ $entrypoint_text == *"$real_av "* && $entrypoint_text == *"$real_target"* ]] \
+    || fail "signed entrypoint no longer names the Vault CLI and the quoted Pi Launcher path"
+  entrypoint_text=${entrypoint_text//"$real_av"/"$(printf '%q' "$fake_av")"}
+  entrypoint_text=${entrypoint_text//"$real_target"/"$(printf '%q' "$fake_target")"}
+  printf '%s\n' "$entrypoint_text" > "$rendered"
   chmod +x "$rendered"
 
   EXPECTED_TARGET="$fake_target" AV_CALLED="$av_called" HARNESS_FILE="$harness_file" \
