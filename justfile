@@ -225,7 +225,7 @@ setup-firstmate:
     npm config set prefix "$HOME/.local"
 
     echo "==> Antigravity CLI"
-    if ! command -v antigravity >/dev/null 2>&1; then
+    if ! command -v antigravity >/dev/null 2>&1 && ! command -v agy >/dev/null 2>&1; then
       curl -fsSL https://antigravity.google/cli/install.sh | bash
     fi
 
