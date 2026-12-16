@@ -2,6 +2,6 @@
   "name": "dotfiles-pi-fff-package",
   "private": true,
   "dependencies": {
-    "@ff-labs/pi-fff": "0.11.0"
+    "@ff-labs/pi-fff": "0.12.1"
   }
 }
