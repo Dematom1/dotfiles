@@ -87,6 +87,15 @@ elif command[:2] == ["stage", "approve"]:
     with open(os.environ["LATEST"], "w") as latest:
         latest.write(item["version"])
     sys.exit(int(os.environ.get("APPROVE_STATUS", "0")))
+elif command[:2] == ["dist-tag", "add"]:
+    assert "--otp" in args and args[args.index("--otp") + 1] == "123456" or "--auth-type=web" in args
+    if os.environ.get("REPAIR_STATUS"):
+        sys.exit(int(os.environ["REPAIR_STATUS"]))
+    with open(os.environ["LATEST"], "w") as latest:
+        latest.write(command[2].rsplit("@", 1)[1])
+elif args[:3] == ["view", args[1], "versions"]:
+    latest = Path(os.environ["LATEST"]).read_text()
+    print(json.dumps(json.loads(os.environ.get("PUBLISHED", "[]")) + ([latest] if latest else [])))
 elif args[:2] == ["dist-tag", "ls"]:
     print(json.dumps({"latest": Path(os.environ["LATEST"]).read_text()}))
 else:
@@ -198,12 +207,26 @@ print("123456")
     assert result.returncode == 0 and "approved and published" in result.stdout
     assert "stage approve " + STAGE["id"] in trace and "--auth-type=web" not in trace
     result, trace = run(configured | {"APPROVE_STATUS": "1"}, "y\n")
-    assert result.returncode == 1 and "approval failed" in result.stdout
+    assert result.returncode == 1 and "npm write failed" in result.stdout
 
     newer = STAGE | {"id": "2de6f3db-2ed9-4d72-b3dd-8f0e2b474a2f", "version": "1.2.4"}
     result, trace = run(configured | {"STAGES": json.dumps([newer, STAGE])}, "y\ny\n")
     assert result.returncode == 0 and (root / "latest").read_text() == "1.2.4"
     assert trace.index("stage approve 1de6f3db") < trace.index("stage approve 2de6f3db")
+
+    # Regression: 1.2.3 approved after 1.2.4 was published leaves latest on 1.2.3.
+    published = configured | {"PUBLISHED": json.dumps(["1.2.4"])}
+    result, trace = run(published, "y\ny\n")
+    assert result.returncode == 0 and (root / "latest").read_text() == "1.2.4"
+    assert "latest repaired to 1.2.4" in result.stdout
+    assert trace.index("stage approve") < trace.index("dist-tag add argocd-axi@1.2.4")
+    result, trace = run(published, "y\nn\n")
+    assert result.returncode == 1 and "expected 1.2.4" in result.stdout
+    assert (root / "latest").read_text() == "1.2.3" and "dist-tag add" not in trace
+    result, trace = run(published | {"REPAIR_STATUS": "1"}, "y\ny\n")
+    assert result.returncode == 1 and "npm write failed" in result.stdout
+    result, trace = run(default | {"PUBLISHED": json.dumps(["1.2.4"])}, "y\ny\n")
+    assert result.returncode == 0 and "--auth-type=web dist-tag add" in trace
 
     prerelease_newer = STAGE | {
         "id": "3de6f3db-2ed9-4d72-b3dd-8f0e2b474a2f",

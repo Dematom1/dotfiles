@@ -119,7 +119,7 @@ def inspect(item):
     return stage_id
 
 
-def approve(stage_id, reference):
+def read_otp(reference):
     # Never relay subprocess output: either tool could echo credentials on failure.
     result = subprocess.run(
         ["op", "read", reference],
@@ -133,16 +133,14 @@ def approve(stage_id, reference):
         raise ValueError(
             "1Password OTP read failed; check the reference and desktop app integration"
         )
-    approve_with_otp(stage_id, otp)
+    return otp
 
 
-def approve_with_otp(stage_id, otp):
+def run_with_otp(args, otp):
     result = subprocess.run(
         [
             "npm",
-            "stage",
-            "approve",
-            stage_id,
+            *args,
             "--otp",
             otp,
             "--registry",
@@ -158,20 +156,27 @@ def approve_with_otp(stage_id, otp):
     del otp
     if result.returncode:
         raise ValueError(
-            "approval failed; check npm permissions or retry with a fresh OTP"
+            "npm write failed; check npm permissions or retry with a fresh OTP"
         )
 
 
-def approve_with_web_auth(stage_id):
+def run_with_web_auth(args):
     result = subprocess.run(
-        [
-            "npm", "--auth-type=web", "stage", "approve", stage_id,
-            "--registry", REGISTRY,
-        ],
+        ["npm", "--auth-type=web", *args, "--registry", REGISTRY],
         stdin=None,
     )
     if result.returncode:
-        raise ValueError("approval failed; check npm permissions or retry")
+        raise ValueError("npm write failed; check npm permissions or retry")
+
+
+def authenticated(args, reference, typed_otp):
+    """Run a npm write with the configured authentication source."""
+    if reference is not None:
+        run_with_otp(args, read_otp(reference))
+    elif typed_otp:
+        run_with_otp(args, getpass.getpass("npm one-time password: "))
+    else:
+        run_with_web_auth(args)
 
 
 def compare_versions(left, right):
@@ -273,13 +278,8 @@ def main():
             if answer != "y":
                 field("result", f"{label}: skipped")
                 continue
-            if reference is not None:
-                approve(stage_id, reference)
-            elif typed_otp:
-                approve_with_otp(stage_id, getpass.getpass("npm one-time password: "))
-            else:
-                approve_with_web_auth(stage_id)
-            approved[item["packageName"]] = item["version"]
+            authenticated(["stage", "approve", stage_id], reference, typed_otp)
+            approved.setdefault(item["packageName"], []).append(item["version"])
             field("result", f"{label}: approved and published")
         except (ValueError, KeyError, TypeError, OSError) as error:
             # Do not print exception details, which could contain dependency secrets.
@@ -291,11 +291,33 @@ def main():
                 if isinstance(error, ValueError)
                 else "could not inspect or approve release",
             )
-    for package, version in approved.items():
+    for package, versions in approved.items():
+        # Compare with every published version, not just this run's approvals: an
+        # older release approved after a newer one would otherwise look correct.
+        published = npm("view", package, "versions", "--json")
+        published = [published] if isinstance(published, str) else published
+        stable = [v for v in {*published, *versions} if "-" not in v]
+        if not stable:
+            continue
+        target = max(stable, key=cmp_to_key(compare_versions))
         tags = npm("dist-tag", "ls", package, "--json")
-        if tags.get("latest") != version:
-            failed = True
-            field("error", f"{package} latest is {tags.get('latest')}; run npm dist-tag add {package}@{version} latest")
+        if tags.get("latest") == target:
+            continue
+        field("error", f"{package} latest is {tags.get('latest')}; expected {target}")
+        repair = ["dist-tag", "add", f"{package}@{target}", "latest"]
+        try:
+            if input(f"Run npm {' '.join(repair)}? [y/N] ").strip().lower() == "y":
+                authenticated(repair, reference, typed_otp)
+                tags = npm("dist-tag", "ls", package, "--json")
+                if tags.get("latest") == target:
+                    field("result", f"{package}: latest repaired to {target}")
+                    continue
+                field("error", f"{package} latest is still {tags.get('latest')}")
+            else:
+                field("result", f"{package}: latest left at {tags.get('latest')}")
+        except ValueError as error:
+            field("error", str(error))
+        failed = True
     return int(failed)
 
 
