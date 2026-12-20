@@ -1,7 +1,7 @@
 # Approve staged AXI releases
 
 1. Run `just rebuild` to install `axi-approve` through Home Manager.
-2. Check that `npm --version` reports 11.19.0 or newer. Authenticate npm as the maintainer of the AXI packages (every read-write `*-axi` package, currently including `argo-workflows-axi`, `argocd-axi`, `datadog-axi`, `k8s-axi`, and `search-console-axi`).
+2. Check that `npm --version` reports 11.19.0 or newer. Authenticate npm as the maintainer of the AXI packages (every read-write `*-axi` package plus `axi-verify`, currently including `argo-workflows-axi`, `argocd-axi`, `datadog-axi`, `k8s-axi`, and `search-console-axi`).
 3. By default, `axi-approve` runs npm stage approval with `--auth-type=web`. npm prints a URL; open it in a browser and approve with the passkey. One-time setup: on npmjs.com, go to Account > Two-Factor Authentication / Security keys, add a security key, choose this Mac's passkey (Touch ID), and name it. Web authentication uses Touch ID for each approval. To use 1Password instead, install its CLI (`op`), enable desktop app integration and Touch ID authorization, and set the exact OTP field reference. Do not use a service account or unattended authentication:
 
    ```sh
