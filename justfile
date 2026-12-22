@@ -157,7 +157,6 @@ bootstrap: refresh-secrets setup-firstmate update-skills
 # Focused regression checks for Neovim, account selection, agent setup, and shell safety.
 check-regressions:
     python3 ./tests/m87-migration.py
-    ./tests/av-project-policy.sh
     ./tests/nvim-fff.sh
     ./tests/usernames.sh
     ./tests/claude-launch.sh
@@ -170,14 +169,6 @@ check-regressions:
     ./tests/ponytail.sh
     ./tests/just-update.sh
     ./tests/regressions.sh
-
-# Redacted Automic Vault scan through the real login-shell operator path.
-av-scan:
-    ./scripts/av-scan-summary.sh
-
-# Final app-visible acceptance gate. This fails while any finding remains.
-av-check:
-    ./scripts/av-scan-summary.sh --require-clean
 
 # Install Ponytail through each agent's native user-scoped package manager.
 # Claude Code is shared by both Mac profiles; the Linux sandbox remains Pi-only

@@ -19,7 +19,7 @@ covers everything that switch would build, without the switch.
 - The m87 plist is parsed semantically and must have the expected label, state
   directory, and final `m87 daemon run` arguments.
 - The generation ships `LaunchAgents/org.nix-community.home.m87.plist` with
-  state in `~/.m87`, plus the `home-path/bin/av` wrapper.
+  state in `~/.m87`. The retired `av` wrapper and `pi-signed` entrypoint are absent.
 
 ## How to get to it (user POV)
 
@@ -46,4 +46,4 @@ change.
 - Building `work` on the personal Mac works, but the account guard prints a
   NOTE because `just rebuild work` would refuse there.
 - The system-level activation (`configuration.nix` `system.activationScripts`,
-  Homebrew, and the `/usr/local/bin/av` copy) is built but never executed here.
+  and Homebrew) is built but never executed here.

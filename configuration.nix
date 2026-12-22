@@ -127,9 +127,6 @@ in
       "antigravity"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
-      # The cask owns the app; postActivation copies its signed binary to
-      # /usr/local/bin/av after Homebrew updates the cask.
-      "automic-vault/isotopes/automic-vault"
       # fonts
       "font-hack-nerd-font"
       "font-meslo-lg-nerd-font"
@@ -139,8 +136,6 @@ in
     ];
   };
 
-  # Homebrew owns the app bundle and runs before postActivation. Keep the
-  # PATH-visible CLI byte-for-byte aligned with the signed bundle binary.
   system.activationScripts.postActivation.text = ''
       # Retired berth agent: setupLaunchAgents deletes its plist, but its unload
       # runs without asuser and its failure is ignored, so the job can outlive
@@ -148,53 +143,6 @@ in
       retiredUid=$(/usr/bin/id -u ${username}) || exit 1
       if /bin/launchctl asuser "$retiredUid" /usr/bin/sudo --user=${username} -- /bin/launchctl print "gui/$retiredUid/org.nixos.berth-sweep" >/dev/null 2>&1; then
         /bin/launchctl asuser "$retiredUid" /usr/bin/sudo --user=${username} -- /bin/launchctl bootout "gui/$retiredUid/org.nixos.berth-sweep" || exit 1
-      fi
-
-      /usr/bin/sudo -u ${username} /opt/homebrew/bin/brew upgrade --cask automic-vault || true
-
-      app="/Applications/Automic Vault.app"
-      bundled="$app/Contents/MacOS/av"
-      target="/usr/local/bin/av"
-
-      if [ ! -x "$bundled" ]; then
-        echo "error: Automic Vault bundled av is missing: $bundled" >&2
-        exit 1
-      fi
-
-      bundled_version=$("$bundled" --version 2>/dev/null) || {
-        echo "error: unable to read the Automic Vault bundled av version" >&2
-        exit 1
-      }
-      if [ -z "$bundled_version" ]; then
-        echo "error: Automic Vault bundled av returned an empty version" >&2
-        exit 1
-      fi
-
-      if [ -x "$target" ]; then
-        target_version=$("$target" --version 2>/dev/null) || target_version="unavailable"
-        if [ "$target_version" != "$bundled_version" ] || ! /usr/bin/cmp -s "$bundled" "$target"; then
-          echo "warning: Automic Vault av mismatch ($target_version vs $bundled_version); replacing $target" >&2
-        fi
-      else
-        echo "Installing Automic Vault av $bundled_version at $target" >&2
-      fi
-
-      if [ ! -x "$target" ] || ! /usr/bin/cmp -s "$bundled" "$target"; then
-        /bin/mkdir -p "$(/usr/bin/dirname "$target")" || exit 1
-        /usr/bin/install -o root -g wheel -m 755 "$bundled" "$target" || exit 1
-      fi
-
-      if ! /usr/bin/cmp -s "$bundled" "$target"; then
-        echo "error: $target is not identical to the bundled Automic Vault av" >&2
-        exit 1
-      fi
-      target_version=$("$target" --version 2>/dev/null) || {
-        echo "error: unable to read the PATH-visible Automic Vault av version" >&2
-        exit 1
-      }
-      if [ "$target_version" != "$bundled_version" ]; then
-        echo "error: Automic Vault av version mismatch after synchronization ($target_version vs $bundled_version)" >&2
-        exit 1
       fi
     '';
 }

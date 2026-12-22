@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build (never switch) what `just rebuild` would activate, plus the flake checks,
-# and confirm the activation script wires the m87 and av steps.
+# and confirm the activation script wires the m87 step.
 # usage: build.sh OUT_DIR [personal|work]   -> writes OUT_DIR/build.env
 set -euo pipefail
 
@@ -61,7 +61,9 @@ if plutil -lint "$plist" > /dev/null \
 else
   fail "managed m87 plist" "missing expected label, state directory, or daemon command"
 fi
-if [[ -x "$generation/home-path/bin/av" ]]; then pass "av wrapper installed"; else fail "av wrapper" "missing"; fi
+for retired in "home-path/bin/av" "home-files/.local/bin/pi-signed"; do
+  if [[ -e "$generation/$retired" ]]; then fail "retired $retired" "still in the generation"; else pass "retired $retired absent"; fi
+done
 
 # Flake checks for this machine (signoff-install, agent-tools-layout, ...).
 arch=$(nix eval --raw --impure --expr builtins.currentSystem)

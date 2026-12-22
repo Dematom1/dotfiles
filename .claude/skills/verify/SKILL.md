@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Verify this nix-darwin + Home Manager dotfiles repo the way `just rebuild` uses it - build the darwin system without switching, drive the m87 daemon handoff activation step against a scratch HOME with real Nix m87 daemons, and drive the managed `av` Firstmate-policy launcher on synthetic repos. Use before shipping any change to flake.nix, home.nix, configuration.nix, hosts/, modules/, scripts/m87-*, scripts/av-*, or rebuild.sh, and whenever a rebuild breaks.
+description: Verify this nix-darwin + Home Manager dotfiles repo the way `just rebuild` uses it - build the darwin system without switching and drive the m87 daemon handoff activation step against a scratch HOME with real Nix m87 daemons. Use before shipping any change to flake.nix, home.nix, configuration.nix, hosts/, modules/, scripts/m87-*, or rebuild.sh, and whenever a rebuild breaks.
 ---
 
 # Verify the dotfiles
@@ -9,8 +9,7 @@ The product is `just rebuild` (`rebuild.sh` -> `sudo darwin-rebuild switch`).
 Its failures show up only at activation on the real Mac, so this skill builds
 the exact system that rebuild would switch to and drives its activation steps
 in isolation. It never switches or activates the live system, never touches the
-live `~/.m87` or `~/Code/infrastructure`, never runs the signed `/usr/local/bin/av`,
-and never reads secrets.
+live `~/.m87` or `~/Code/infrastructure`, and never reads secrets.
 
 Hard rules for every run:
 
@@ -65,7 +64,6 @@ Or run one journey against a built generation:
 
 ```bash
 python3 .claude/skills/verify/scripts/m87-handoff.py "$GENERATION" OUT_DIR [noop dry-run handoff slow-sync]
-.claude/skills/verify/scripts/av-launcher.sh "$GENERATION" OUT_DIR
 ```
 
 Each feature is described in [features/README.md](features/README.md). The
@@ -85,14 +83,12 @@ Expected runtime is about 2 minutes when the closure is cached. The
 - `m87-<scenario>/`: `transcript.log` (every command and its output),
   `before.json`/`after.json` (plugin rows, daemon PIDs, plist, package, and shim
   presence), `launchctl-calls.log`, `gh-calls.log`, daemon logs, and `result.json`.
-- `av/`: `av-wrapper.sh`, `policy-suite.log`, and `wrapper-refusals.log`.
 
 Proof standard: a journey passes only on the observed end state. For m87, the
 observed state is which PID owns `~/.m87/daemon.pid`, the repointed plugin rows,
 and the retired files. The build journey also checks the generated activation
-order and parsed m87 plist values. For av, it includes refusal codes and
-messages, plus an allowed-path wrapper run that rejects the unavailable signed
-CLI without invoking the caller's stub. GitHub is faked only through m87's own
+order and parsed m87 plist values, and that the retired `av` and `pi-signed`
+entries are absent. GitHub is faked only through m87's own
 `M87_GH_BIN` boundary. launchd is faked because the real one is the live
 system. If a journey fails, report it with its evidence. Never weaken a journey
 to make it pass.
@@ -102,8 +98,7 @@ to make it pass.
 Each m87 scenario creates a scratch HOME at `/tmp/dfv.*`, and its teardown boots
 out only the jobs it bootstrapped. Its last resort kills only processes whose
 command line contains that unique scratch path, then removes the scratch HOME
-after copying the logs into the evidence directory. `av-launcher.sh` and the
-policy suite remove their `mktemp` trees on exit. Builds use `--no-link`, so
+after copying the logs into the evidence directory. Builds use `--no-link`, so
 they leave no `result` symlink. If a run was interrupted, clean up with:
 
 ```bash
@@ -122,6 +117,5 @@ All of these live in `.claude/skills/verify/scripts/` and are executable:
 | `build.sh` | `build.sh OUT_DIR [profile]` builds the system and checks, writes `build.env` |
 | `m87-handoff.py` | `m87-handoff.py GENERATION OUT_DIR [scenario...]` |
 | `fake-launchctl.py` | used by `m87-handoff.py` through `FAKE_LAUNCHD_*` env, never run by hand |
-| `av-launcher.sh` | `av-launcher.sh GENERATION OUT_DIR` |
 
 Keep the feature map honest with `/maintain-verification-skill`.
