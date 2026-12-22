@@ -116,8 +116,7 @@ SystemUIServer after rebuilding, to apply the spacing.
 | **atuin** | Shell history search |
 | **direnv** | Per-project environments |
 | **git** | Git configuration with delta |
-| **Automic Vault** | Local macOS Keychain and command-approval boundary |
-| **Pi Launcher** | Credentialed signed Pi route for supervised Firstmate sessions |
+| **Pi Launcher** | Signed Pi app; `just report-pi-signed-drift` checks its bundled Pi version |
 | **M87** | Local-first GitHub review queue with pinned Nix packaging |
 | **Agent skills / Pi extensions** | Declared cross-agent skills and pinned Pi-native FFF search extension |
 | **yazi** | Terminal file manager |
@@ -496,60 +495,28 @@ FIREWORKS_API_KEY=... ./scripts/install-pi-config.sh
 Override `PI_DEFAULT_PROVIDER`, `PI_DEFAULT_MODEL`, or `PI_ENABLED_MODELS` to
 point it at a different provider or model.
 
-### Signed Pi Launcher
+### Pi Launcher and signed-Pi drift
 
-Both macOS profiles declaratively install `kunchenguid/tap/pi-launcher` and
-[Automic Vault](#automic-vault-github-cli-pilot). After `just rebuild`, follow the
-[Vault command setup](#manual-gh_token-pilot) and verify that `av --version`
-matches the app's `CFBundleShortVersionString`; stop if they differ.
-
-Home Manager installs exactly one credentialed `pi-signed` entrypoint at
-`~/.local/bin/pi-signed`. It sets `FM_PI_HARNESS=pi-signed`, requests only
-`OPENCODE_API_KEY` from Automic Vault, and targets the absolute signed app
-executable `/Applications/Pi Launcher.app/Contents/MacOS/pi-launcher`, preserving
-all Pi arguments. Regular `pi` remains unchanged and on `PATH`; there is no
-fallback from the signed route to regular Pi. `pi-signed update --self` is
-rejected only by this signed route, while the existing regular `pi update --self`
-path remains in `just update-firstmate`.
-
-Before making signed launch the normal path, perform one disposable signed
-Firstmate supervision smoke. Start Pi exactly as follows, let `pi-signed`
-resolve through `PATH`, verify from its bash tool that
-`"$FM_HOME/bin/fm-harness.sh"` prints `pi-signed`, and confirm one harmless
-Firstmate worker is spawned, observed, and exits normally:
-
-```bash
-FM_PI_HARNESS=pi-signed pi-signed
-```
-
-That command does not assign or change `FM_HOME`; the existing Firstmate home
-continues to apply. Firstmate source and dispatch rules remain unchanged. The
-raw signed-app diagnostic path bypasses Vault and injects no secret:
-
-```bash
-/Applications/Pi\ Launcher.app/Contents/MacOS/pi-launcher --version
-```
+Both macOS profiles declaratively install `kunchenguid/tap/pi-launcher`, the
+signed Pi Launcher app. Home Manager installs no credentialed Pi entrypoint:
+regular `pi` is the only Pi command. This repository no longer supplies
+`OPENCODE_API_KEY`; `pi` reads it from its environment, as configured outside
+this repository.
 
 The durable custom Pi model catalog is `pi/models.json`; Home Manager links it to
 `~/.pi/agent/models.json` without copying it into the Nix store. It contains only
-the `OPENCODE_API_KEY` environment-variable reference, never the key itself.
-Use the managed route for an approved per-process model command:
-
-```bash
-pi-signed --list-models
-```
+the `OPENCODE_API_KEY` environment-variable reference, never the key itself. Do
+not put the key in a shell profile, command argument, log, session environment,
+or generated file.
 
 Ox Alpha supports only the `low`, `high`, and `max` thinking levels. The trial
 uses `--thinking high`; `max` requires a separate explicit captain instruction.
-Do not put the key in a shell profile, command argument, log, session
-environment, or generated file.
 
 `just report-pi-signed-drift` is a read-only report of the bundled Pi version
 against upstream stable and any open `upstream-pi-blocked` issue. The existing
 `just update-firstmate` recipe runs this report after its unchanged regular-Pi
 update. The report never updates or installs anything and never closes or
-retries an upstream issue. On macOS, verify the new route without an attended
-rebuild with:
+retries an upstream issue. On macOS, verify the report with:
 
 ```bash
 just rebuild personal
@@ -758,185 +725,6 @@ Manager zsh setup:
 op signin
 just refresh-secrets
 ```
-
-### Automic Vault GitHub CLI pilot
-
-Automic Vault is declared as the official
-`automic-vault/isotopes/automic-vault` Homebrew cask in `configuration.nix`, so
-both Mac profiles install it during a rebuild. Each rebuild also attempts a
-cask-only upgrade of Automic Vault before nix-darwin's `postActivation`
-synchronizes `/usr/local/bin/av` with
-`/Applications/Automic Vault.app/Contents/MacOS/av`, creating the destination
-directory if needed and replacing a missing or different binary. Every rebuild
-verifies byte identity and matching nonempty `--version` output; activation
-fails if the bundled CLI is unavailable or synchronization cannot be verified.
-Home Manager places a managed Firstmate identity gate ahead of this vendor CLI.
-The third-party cask follows this repository's existing rolling Homebrew convention
-and is not pinned by `flake.lock`; its cask metadata pins each release artifact
-by SHA-256. At pilot start the captain observed `av 3.3.0`.
-
-The [official CLI manual](https://www.automicvault.com/docs/) and
-[source repository](https://github.com/automic-vault/automic-vault) are the
-authoritative product references.
-
-#### Firstmate project availability
-
-The managed `av` command is available only when the physical working directory
-is inside a registered canonical clone, the local dotfiles checkout described
-below, or a verified Firstmate worker copy.
-Canonical clones are matched by the authoritative Firstmate registry at
-`$FM_HOME/data/projects.md`, their real path under `$FM_HOME/projects`, and
-Git's common repository directory. When `FM_HOME` is unset or
-empty, the gate uses `$HOME/agent-workspace`, the home installed by
-`just setup-firstmate`. An isolated copy additionally
-requires Firstmate's `FM_TASK_ID`, unique `project`, `worktree`, and `kind`
-fields in `$FM_HOME/state/<task>.meta`, a `kind` of `ship` or `scout`, and Git's
-registered worktree record pointing at that exact path and common repository
-directory.
-
-The physical `$HOME/Code/dotfiles` checkout is also allowed without a task
-marker when `$FM_HOME/projects/dotfiles` passes the registered-clone checks.
-`$HOME` must be its physical path, and the local checkout must have no symlink
-components and must own its real `.git` directory. The two checkouts do not
-need to share Git identity or a remote URL. This exception does not extend to
-linked worktrees of the local checkout.
-
-The physical `$HOME/Code/infrastructure` checkout is allowed without a task
-marker only when it is its own Git root with a real `.git` directory and its
-origin is exactly `git@github.com:dematom-labs/infrastructure.git` or
-`https://github.com/dematom-labs/infrastructure.git`. `$HOME` and every path
-component must be physical, and the working directory's Git root must be
-that checkout. Nested directories inside the canonical clone are allowed;
-linked worktrees, forks, and other remote spellings are rejected. Git environment
-overrides cannot redirect repository discovery or origin checks. A task marker
-disables this exception.
-
-An Infinitary task copy is allowed without any Firstmate state when the Git
-root passes four checks. It is exactly
-`$HOME/Library/Application Support/infinitary/worktrees/<8 hex digits>` with no
-symlink components and a physical `$HOME`. It is a linked worktree that its
-clone's own Git record lists at that exact path. The clone's local Git settings
-hold `branch.<name>.infinitaryTask` equal to the folder name for a branch that
-exists, which Infinitary writes when it makes the copy. The clone is a real
-checkout whose single `origin` is a GitHub repository under `dematom-labs` or
-`Dematom1`. No environment variable counts as proof, and the copy's current
-branch is ignored because pull request takeovers sit on the pull request's
-branch.
-
-Apart from these canonical-copy exceptions, the gate rejects unregistered
-clones and arbitrary repositories. It also rejects symlinks in registered
-identity paths, and repositories that merely share a basename or remote URL.
-Navigation through a symlink is allowed when the physical working directory
-resolves to a verified registered clone or worker copy. It never creates a
-second project registry. It forwards every `av` argument unchanged to the
-signed vendor CLI after the identity check.
-
-Availability is not launcher endorsement, secret selection, an approval bypass,
-or broader credential scope. Existing per-secret and per-launcher authorization,
-including the signed `pi-signed` route and its absolute vendor CLI path, remains
-unchanged.
-
-#### Manual GH_TOKEN pilot
-
-This is a bounded, manual pilot for `GH_TOKEN`. It does not harden or replace
-the Nix-provided `gh`, migrate credentials, or remove any existing GitHub CLI
-authentication.
-
-1. Apply the selected Mac profile with `just rebuild personal` or
-   `just rebuild work`.
-2. Open the app so its approval service is running. From a project directory
-   that satisfies
-   [Firstmate project availability](#firstmate-project-availability), verify
-   the managed command below and run the remaining `av` steps:
-
-   ```bash
-   open /Applications/Automic\ Vault.app
-   command -v av
-   av --version
-   ```
-
-   `command -v av` should print the managed Home Manager `av` wrapper.
-3. Audit all reported exposure without changing it. The repository wrapper
-   runs the real login-shell path and prints only category, severity, and count:
-
-   ```bash
-   just av-scan
-   ```
-
-   `just av-scan` exits successfully when the scanner ran, even if findings are
-   present. Use `just av-check` for final acceptance; it fails until the same
-   app-visible scan has zero findings. Generated-profile regressions isolate
-   repository-owned zsh behavior, but they are not a substitute for this real
-   operator-path gate.
-
-   Classify every finding before changing state. Generated `zsh` and
-   `bash+zsh` configuration is repository-owned. A finding involving both a
-   managed command and existing credentials, such as `hcloud` or Git's helper
-   selection, needs a repository change only after the captain completes the
-   credential migration. Findings for retained tools, Keychain access,
-   Homebrew, sudo, Docker, SSH, and external accounts require an explicit
-   captain decision. Remove stale tool state only after the captain confirms
-   the tool is unused. Preserve Cloudflare Wrangler unless that decision is
-   changed explicitly.
-
-   The tracked Git include resets legacy credential helpers and selects the
-   native macOS Keychain helper. Do not delete `~/.git-credentials` until a
-   private authenticated Git operation succeeds through Keychain; removing the
-   old file is a separate captain action.
-4. Keep the current GitHub CLI authentication intact. In a private interactive
-   terminal, save the token through Automic Vault's hidden `/dev/tty` prompt:
-
-   ```bash
-   av save GH_TOKEN
-   ```
-
-   Never pipe, echo, log, or pass the token on the command line. This step needs
-   the captain's direct entry and approval and must not be automated.
-5. With the app open, request approval and test the injected path:
-
-   ```bash
-   av inject +GH_TOKEN gh auth status
-   ```
-
-   An existing `GH_TOKEN` environment value wins by default. If `av` reports
-   that conflict, prove Keychain injection in a temporary clean environment
-   without changing the durable fallback:
-
-   ```bash
-   env -u GH_TOKEN av inject +GH_TOKEN gh auth status
-   ```
-
-6. Inspect the current GitHub CLI integration:
-
-   ```bash
-   av doctor gh
-   ```
-
-   The pilot baseline reports that `/opt/homebrew/opt/gh-cli/bin/gh` is missing
-   and the Nix `gh` at `/etc/profiles/per-user/$USER/bin/gh` is not the signed
-   Automic Vault isotope. That result is expected for this injection-only
-   pilot. Do not run `av harden gh` within this pilot, because it would replace
-   the current command path and migrate authentication.
-7. Only after the injected command succeeds may the captain separately decide
-   whether to remove an old plaintext or exported credential. No rebuild or
-   repository automation removes it.
-
-Rollback is to stop using `av inject` and continue with the preserved GitHub CLI
-authentication. To stop managing the application, remove its cask entry and
-the Vault `postActivation` synchronization block from `configuration.nix`,
-then rebuild the selected profile. To uninstall it, run
-`brew uninstall --cask automic-vault` separately; see the
-[Homebrew cleanup policy](#prerequisites). The copied `/usr/local/bin/av` is not
-automatically removed; remove it separately when uninstalling. That does not
-delete the `GH_TOKEN` Keychain item. If desired, the captain can remove that
-item interactively in Automic Vault after confirming the fallback works.
-
-The security boundary is local to this Mac. Keychain storage plus per-target
-and launcher authorization reduce ambient secret exposure to local agents, but
-an approved target controls a secret after receiving it, including in process
-memory and its environment. This does not contain same-user malware or a root
-compromise, and it does not replace CI, Kubernetes, production, or centralized
-secret management.
 
 ## AI runtime hygiene
 

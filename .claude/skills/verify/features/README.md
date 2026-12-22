@@ -8,7 +8,6 @@ how to drive it with this skill's scripts, and the gotchas.
 | --- | --- | --- |
 | Rebuild build and activation wiring | [rebuild-build.md](rebuild-build.md) | `build.sh` |
 | m87 daemon handoff activation | [m87-handoff.md](m87-handoff.md) | `m87-handoff.py` + `fake-launchctl.py` |
-| `av` Firstmate-policy launcher | [av-launcher.md](av-launcher.md) | `av-launcher.sh` + `tests/av-project-policy.sh` |
 
 These features are not mapped yet: Homebrew/nix-homebrew activation, the
 signoff watcher (covered only by the `signoff-install` flake check), the

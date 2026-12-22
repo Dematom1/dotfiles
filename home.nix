@@ -18,23 +18,8 @@ let
   # The kept agent tooling; the agentTooling activation below reconciles every
   # tool to it. See README.md "Declarative agent tooling".
   agentTooling = lib.importJSON ./agent-tooling.json;
-  piSignedExecutable = "/Applications/Pi Launcher.app/Contents/MacOS/pi-launcher";
   b2 = pkgs.writeShellScriptBin "b2" ''
     exec ${pkgs.backblaze-b2}/bin/b2v4 "$@"
-  '';
-  avProjectPolicy = pkgs.writeShellScriptBin "av" ''
-    unset AV_VENDOR_CLI
-    exec ${pkgs.bash}/bin/bash ${./scripts/av-firstmate-policy.sh} "$@"
-  '';
-  piSignedEntrypoint = pkgs.writeShellScript "pi-signed" ''
-    set -eu
-    if [ "''${1-}" = update ] && [ "''${2-}" = --self ]; then
-      echo "pi-signed: 'pi update --self' is disabled for the signed route" >&2
-      exit 64
-    fi
-    export FM_PI_HARNESS=pi-signed
-    exec /usr/local/bin/av inject +OPENCODE_API_KEY -- \
-      ${lib.escapeShellArg piSignedExecutable} "$@"
   '';
   axiApprove = pkgs.writeShellScriptBin "axi-approve" ''
     exec ${lib.getExe pkgs.python311} ${./scripts/axi-approve.py} "$@"
@@ -100,9 +85,6 @@ in
   # users.users entry in configuration.nix.
   home.stateVersion = "26.05";
 
-  # nix-darwin activation copies the app-bundled signed av binary here after
-  # Homebrew updates Automic Vault. Managed `av` availability is documented in
-  # README.md under "Firstmate project availability".
   home.sessionPath = homebrewPath ++ lib.optionals pkgs.stdenv.isDarwin [
     "${config.home.homeDirectory}/.local/bin"
     "/usr/local/bin"
@@ -141,7 +123,6 @@ in
     aerospace
     wezterm
     chromeDevtoolsMcp
-    avProjectPolicy
     nerd-fonts.hack
   ]
   # personal Mac only (the Homebrew equivalent lives in hosts/personal.nix)
@@ -223,8 +204,6 @@ in
     # only the JSON - let Karabiner keep its assets/ + automatic_backups/ out of the repo
     ".config/karabiner/karabiner.json".source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/karabiner/karabiner.json";
     ".wezterm.lua".source = config.lib.file.mkOutOfStoreSymlink "${dotfiles}/.wezterm.lua";
-    # One credentialed signed-Pi entrypoint; regular `pi` remains unchanged.
-    ".local/bin/pi-signed".source = piSignedEntrypoint;
     ".local/bin/tailscale".source = tailscaleAppCli;
   };
 
@@ -424,7 +403,6 @@ in
       gs     = "git status";
       gd     = "git diff";
       gl     = "git log --oneline -20";
-      jv     = "av inject -- just";
     };
 
     oh-my-zsh = {

@@ -149,20 +149,6 @@
       "rollback_note": "Preserve the old binary and daemon state; never update or restart from this collector."
     },
     {
-      "id": "automic-vault",
-      "name": "Automic Vault app and av",
-      "owner": "Homebrew cask",
-      "version_command": ["av", "--version"],
-      "release_adapter": "homebrew",
-      "brew_name": "automic-vault",
-      "brew_kind": "cask",
-      "github_repo": "automic-vault/automic-vault",
-      "release_source": "https://github.com/automic-vault/automic-vault/releases",
-      "risk": "R3",
-      "risk_reason": "Signed app and CLI are a credential boundary and currently mismatch.",
-      "rollback_note": "Restore the previous cask/app and signed CLI stub as a pair."
-    },
-    {
       "id": "m87",
       "name": "m87",
       "owner": "Nix flake",

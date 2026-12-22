@@ -197,8 +197,6 @@ if [[ "$system" == aarch64-darwin ]]; then
       --apply 'casks: builtins.concatStringsSep "," (map (cask: cask.name) casks)')
     [[ ",$casks," == *,kunchenguid/tap/pi-launcher,* ]] \
       || fail "$profile does not declare Pi Launcher"
-    [[ ",$casks," == *,automic-vault/isotopes/automic-vault,* ]] \
-      || fail "$profile does not declare the unified Automic Vault app/CLI cask"
   done
 fi
 
@@ -238,8 +236,5 @@ done
   || fail "generated Vision files were committed"
 ! git -C "$repo" ls-files '.claude/plugins/**' | grep -q . \
   || fail "generated Claude plugin registry files were committed"
-
-grep -Fq 'FM_PI_HARNESS=pi-signed pi-signed' "$repo/README.md" \
-  || fail "README omits the exact signed Firstmate launch command"
 
 echo "Nix-managed agent tool and discovery checks passed"

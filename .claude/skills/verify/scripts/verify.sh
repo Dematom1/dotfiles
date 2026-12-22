@@ -14,7 +14,6 @@ status=0
 if [[ -f "$out/build/build.env" ]]; then
   generation=$(sed -n 's/^GENERATION=//p' "$out/build/build.env")
   python3 "$here/m87-handoff.py" "$generation" "$out" || status=1
-  "$here/av-launcher.sh" "$generation" "$out/av" || status=1
 fi
 if [[ $status -eq 0 ]]; then echo "verify: PASS"; else echo "verify: FAIL (see $out)"; fi
 exit "$status"
