@@ -125,6 +125,9 @@ in
       "opensuperwhisper"
       "agentsview"
       "antigravity"
+      # Homebrew owns agy updates (the cask disables `agy update`); do not also
+      # run Google's script installer, which would shadow it from ~/.local/bin.
+      "antigravity-cli"
       "kunchenguid/tap/baby-menu"
       "kunchenguid/tap/pi-launcher"
       # fonts
