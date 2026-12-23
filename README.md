@@ -148,6 +148,15 @@ default); where the app is already installed it runs `brew install --cask
 cask's. After that, upgrade with `brew upgrade --cask infinitary-labs/tap/infinitary`
 (or `infinitary-labs/tap/infinitary@alpha` on the alpha channel).
 
+Antigravity is declared as two casks, `antigravity` (the app) and
+`antigravity-cli` (`agy`, linked into `/opt/homebrew/bin`, which Infinitary
+searches). The app already carries a Homebrew receipt, so no adopt step is
+needed; Bundle leaves an installed copy of it in place. Update the CLI with
+`brew upgrade --cask antigravity-cli`, not `agy update` (the cask disables it).
+Do not also run Google's script installer: its copy in `~/.local/bin` would
+shadow Homebrew's. Sign in from Infinitary: Settings, Intelligence, Add
+account, Antigravity.
+
 On macOS, `home.nix` adds `/opt/homebrew/bin` to the Home Manager session path
 and to interactive and non-interactive zsh shells, including terminals launched
 from Rex. The ordering policy in [zsh/path-order.zsh](zsh/path-order.zsh) still
