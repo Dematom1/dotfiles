@@ -139,8 +139,13 @@ declared in the shared or selected host configuration are preserved. It never
 uses `uninstall` or `zap` for cleanup: a cask's zap stanza trashes paths it may
 share with other installs, as the claude-code cask did with native Claude Code's `~/.local/bin/claude` and `~/.claude.json`.
 
-Install and update Infinitary separately. Neither Mac profile manages its cask,
-so `just rebuild` leaves an existing installation and its channel alone.
+Neither Mac profile manages the Infinitary cask, so `just rebuild` leaves an
+existing installation and its channel alone (Homebrew Bundle would try to
+install over an app that has no Homebrew receipt). Run `just setup-infinitary`
+once: on a fresh Mac it installs the cask on the channel in use (stable by
+default); where the app is already installed it runs `brew install --cask
+--adopt`, which registers the app in place, but only when its version equals the
+cask's. After that, `brew upgrade --cask infinitary-labs/tap/infinitary` works.
 
 On macOS, `home.nix` adds `/opt/homebrew/bin` to the Home Manager session path
 and to interactive and non-interactive zsh shells, including terminals launched
