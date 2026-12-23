@@ -202,12 +202,12 @@ _update-ponytail: _setup-ponytail
 _cleanup-axi-hooks:
     bash scripts/cleanup-axi-hooks.sh
 
-# One-time setup of the FirstMate stack. Re-runnable. Run `gh auth login` after.
 # Register an installed Infinitary with Homebrew (adopt), or install it on a fresh Mac.
 # Not part of rebuild: see scripts/setup-infinitary.sh.
 setup-infinitary:
     bash scripts/setup-infinitary.sh
 
+# One-time setup of the FirstMate stack. Re-runnable. Run `gh auth login` after.
 setup-firstmate:
     #!/usr/bin/env bash
     set -euo pipefail

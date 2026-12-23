@@ -145,7 +145,8 @@ install over an app that has no Homebrew receipt). Run `just setup-infinitary`
 once: on a fresh Mac it installs the cask on the channel in use (stable by
 default); where the app is already installed it runs `brew install --cask
 --adopt`, which registers the app in place, but only when its version equals the
-cask's. After that, `brew upgrade --cask infinitary-labs/tap/infinitary` works.
+cask's. After that, upgrade with `brew upgrade --cask infinitary-labs/tap/infinitary`
+(or `infinitary-labs/tap/infinitary@alpha` on the alpha channel).
 
 On macOS, `home.nix` adds `/opt/homebrew/bin` to the Home Manager session path
 and to interactive and non-interactive zsh shells, including terminals launched
