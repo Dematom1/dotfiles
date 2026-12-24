@@ -19,9 +19,13 @@ The saver learns the display-off time at install; rerun the install after changi
 
 - `just look-install` builds (`build.sh`) and installs. It records the earlier wallpaper store and screen saver
   settings once, before the first install.
+  The still goes on every Space of every display, and new Spaces start with it. macOS sets only the Space in front,
+  so `wallpaper-spaces.py` copies that entry to the others in the wallpaper store. The install then lists any
+  Space without the still and exits 1.
 - `just look-uninstall` stops and removes the agent, app, saver and opening, and restores the recorded wallpaper
   and Apple aerial saver. It is safe to run twice or with nothing installed.
-- `just look-test` runs `test.sh` (choreography, pause policy, saver timing, session marker, off-screen renders)
+- `just look-test` runs `test.sh` (choreography, pause policy, saver timing, session marker, off-screen renders,
+  the still on every Space of a recorded wallpaper store)
   and `test-saver.sh` (loads the saver in a 480x300 window and checks it quits on willstop).
 
 By hand, without the script: run `launchctl bootout gui/$(id -u)/local.macoslook.desktop`, delete

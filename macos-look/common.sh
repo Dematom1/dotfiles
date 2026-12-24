@@ -21,10 +21,10 @@ settings_dump() {
     echo "$k: $(defaults -currentHost read com.apple.screensaver $k 2>&1 | tr '\n' ' ')"
   done
 }
-# Deleting a domain's last key leaves an empty domain, and defaults words a missing key and a missing domain
-# differently, so both have to compare as unset.
+# defaults words a missing key and a missing domain differently, deleting a domain's last key leaves an empty domain,
+# and macOS 26 adds the time to the message, so every wording has to compare as unset.
 unset_alike() {
-  sed -E "s/: Error: (Domain '.*' not found|Could not find key '.*' in domain '.*')\. *$/: unset/"
+  sed -E "s/: .*(Domain '.*' not found|Could not find key '.*' in domain '.*'|does not exist)\.? *$/: unset/"
 }
 # Swaps the wallpaper store while WallpaperAgent cannot touch it: suspended during the copy, then killed so
 # launchd starts a fresh one that reads the new file.

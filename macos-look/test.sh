@@ -7,6 +7,7 @@ D=$(mktemp -d)
 trap 'rm -rf "$D"' EXIT
 swiftc -swift-version 5 Sources/Shared/Settings.swift Sources/Shared/Choreography.swift Sources/Shared/Policy.swift Tests/main.swift -o "$D/tests"
 "$D/tests"
+python3 Tests/spaces.py
 
 ./build.sh >/dev/null
 S=build/still/look-still
