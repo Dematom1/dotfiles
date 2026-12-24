@@ -202,6 +202,17 @@ _update-ponytail: _setup-ponytail
 _cleanup-axi-hooks:
     bash scripts/cleanup-axi-hooks.sh
 
+# Gate Room look: build, install and undo the wallpaper, screen saver, login opening and live desktop (macos-look/README.md).
+look-test:
+    bash macos-look/test.sh
+    bash macos-look/test-saver.sh
+
+look-install:
+    bash macos-look/install.sh
+
+look-uninstall:
+    bash macos-look/uninstall.sh
+
 # Register an installed Infinitary with Homebrew (adopt), or install it on a fresh Mac.
 # Not part of rebuild: see scripts/setup-infinitary.sh.
 setup-infinitary:

@@ -1,0 +1,41 @@
+# macos-look: the Gate Room look
+
+An original sci-fi look for this Mac: a great ring in a dark hall, with a pool of light that ripples when the
+gate is open. No footage, logos, fonts or sounds from any show; the art is drawn by `Sources/Shared/Gate.metal`.
+
+| Place | What it shows | How |
+| --- | --- | --- |
+| Desktop on the power adapter | Gate open, pool rippling, half resolution, 20 fps | `LookDesktop.app`, a window at desktop level on every display and Space, started by a user LaunchAgent |
+| Desktop on battery, Low Power Mode, memory pressure, locked | The still (windows are removed, so nothing draws) | the wallpaper itself |
+| Lock screen and FileVault screen | The waiting still: ring dialed, every symbol lit | macOS copies the wallpaper |
+| Screen saver | Gate open; in the last `saverFade_s` before display off the pool shuts, `symbols` symbols lock, then it closes to black | `GateRoom.saver`; quits on `com.apple.screensaver.willstop` |
+| First launch after login | A 6 s full-screen opening, a click skips it; skipped under Reduce Motion and on a relaunch in the same login session | borderless non-activating panel per display at screen-saver level |
+| Unlock | The gate opens for `unlockOpen_s` at desktop level | `com.apple.screenIsUnlocked` |
+
+Settings live in `settings.json` (the values chosen on the plan card). Edit and run `just look-install` again.
+The saver learns the display-off time at install; rerun the install after changing Energy settings.
+
+## Commands
+
+- `just look-install` builds (`build.sh`) and installs. It records the earlier wallpaper store and screen saver
+  settings once, before the first install.
+- `just look-uninstall` stops and removes the agent, app, saver and opening, and restores the recorded wallpaper
+  and Apple aerial saver. It is safe to run twice or with nothing installed.
+- `just look-test` runs `test.sh` (choreography, pause policy, saver timing, session marker, off-screen renders)
+  and `test-saver.sh` (loads the saver in a 480x300 window and checks it quits on willstop).
+
+By hand, without the script: System Settings, Wallpaper, pick your old picture; Screen Saver, pick an Apple aerial;
+then delete `~/Library/Screen Savers/GateRoom.saver` and `~/Library/LaunchAgents/local.macoslook.desktop.plist`.
+
+## Limits
+
+- The lock screen clock font cannot be set by a script. Pick a thin sans weight under Wallpaper, Clock Appearance.
+- The Metal compiler is a separate Xcode download (`xcodebuild -downloadComponent MetalToolchain`). Without it the
+  build ships the shader source and compiles it at launch, which uses more memory.
+- Ad hoc signing only. Nothing here touches System Integrity Protection, Apple's aerial files, an
+  authorization plug-in, the login window or the password.
+
+## Test-only environment variables for `LookDesktop`
+
+`LOOK_FORCE` (comma list of `battery`, `power`, `lowpower`, `pressure`, `locked`), `LOOK_STATE_DIR`,
+`LOOK_FORCE_INTRO`, `LOOK_NO_DESKTOP`.

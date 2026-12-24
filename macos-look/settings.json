@@ -1,0 +1,10 @@
+{
+  "hueShift_deg": 0,
+  "speed_x": 1,
+  "detail_pct": 70,
+  "brightness_pct": 80,
+  "symbols": 7,
+  "saverFade_s": 90,
+  "unlockOpen_s": 1.5,
+  "opening_s": 6
+}
