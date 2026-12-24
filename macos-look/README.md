@@ -31,6 +31,8 @@ Apple aerial under Screen Saver.
 
 ## Limits
 
+- The screen saver choice cannot be written from a script (macOS resets an undecodable entry in the wallpaper
+  store). After install, pick Gate Room once under System Settings, Screen Saver.
 - The lock screen clock font cannot be set by a script. Pick a thin sans weight under Wallpaper, Clock Appearance.
 - The Metal compiler is a separate Xcode download (`xcodebuild -downloadComponent MetalToolchain`). Without it the
   build ships the shader source and compiles it at launch, which uses more memory.
@@ -40,4 +42,5 @@ Apple aerial under Screen Saver.
 ## Test-only environment variables for `LookDesktop`
 
 `LOOK_FORCE` (comma list of `battery`, `power`, `lowpower`, `pressure`, `locked`), `LOOK_STATE_DIR`,
-`LOOK_FORCE_INTRO`, `LOOK_NO_DESKTOP`, `LOOK_FORCE_REDUCE_MOTION`, `LOOK_STATUS_LOG`.
+`LOOK_FORCE_INTRO`, `LOOK_NO_DESKTOP`, `LOOK_FORCE_REDUCE_MOTION`, `LOOK_IGNORE_OCCLUSION` (draw even when a full-screen app covers the desktop),
+`LOOK_TEST_CLICK_AFTER` (seconds; clicks the opening panel through AppKit), `LOOK_STATUS_LOG`.

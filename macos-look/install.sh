@@ -47,7 +47,7 @@ codesign --force --sign - "$SAVER"
 
 # Wallpaper. The screen saver choice cannot be written from a script: macOS 14 and later keep it in the
 # wallpaper store, whose entry for a third-party saver is not documented and is reset to the default when it
-# does not decode. So the saver is installed and the captain picks it once in System Settings.
+# does not decode. So the saver is installed and the user picks it once in System Settings.
 osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$STILL\""
 # Older macOS reads the saver from this key.
 defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
