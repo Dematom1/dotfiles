@@ -9,6 +9,7 @@ import Metal
 //   LOOK_FORCE_INTRO=1                            play the login opening regardless of marker
 //   LOOK_NO_DESKTOP=1                             play only the opening, never start the desktop
 //   LOOK_FORCE_REDUCE_MOTION=1                    behave as if Reduce Motion is on
+//   LOOK_TEST_CLICK_AFTER=2                       click the opening panel after 2 s
 //   LOOK_STATUS_LOG=1                             log a status line every 2 s
 //   LOOK_IGNORE_OCCLUSION=1                       draw even when another window covers the desktop
 
@@ -66,7 +67,7 @@ final class Controller: NSObject {
             t.schedule(deadline: .now() + 2, repeating: 2)
             t.setEventHandler { [weak self] in
                 guard let s = self else { return }
-                log("status occl=\(s.windows.map { $0.occlusionState.rawValue }) running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
+                log("status gpuAlloc=\((s.renderer ?? s.introRenderer).map { $0.device.currentAllocatedSize / 1_000_000 } ?? 0)MB drawable=\(s.layers.map { "\(Int($0.drawableSize.width))x\(Int($0.drawableSize.height))" }) occl=\(s.windows.map { $0.occlusionState.rawValue }) running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
             }
             t.resume()
             statusTimer = t
@@ -298,6 +299,18 @@ final class Controller: NSObject {
         t.resume()
         introTimer = t
         log("opening start")
+        // Test hook: synthetic HID clicks need Accessibility permission, so deliver a click to the panel
+        // through AppKit's own event dispatch instead.
+        if let after = env["LOOK_TEST_CLICK_AFTER"].flatMap(Double.init) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
+                guard let p = self?.introPanels.first,
+                      let e = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 200, y: 200), modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber,
+                                                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { return }
+                log("test click delivered")
+                p.sendEvent(e)
+            }
+        }
     }
 
     func drawIntro(_ layer: CAMetalLayer, renderer r: GateRenderer, elapsed e: Double) {
