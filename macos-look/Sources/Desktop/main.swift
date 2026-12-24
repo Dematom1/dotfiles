@@ -10,6 +10,7 @@ import Metal
 //   LOOK_NO_DESKTOP=1                             play only the opening, never start the desktop
 //   LOOK_FORCE_REDUCE_MOTION=1                    behave as if Reduce Motion is on
 //   LOOK_STATUS_LOG=1                             log a status line every 2 s
+//   LOOK_IGNORE_OCCLUSION=1                       draw even when another window covers the desktop
 
 func log(_ s: String) {
     FileHandle.standardError.write(Data("[look] \(s)\n".utf8))
@@ -50,6 +51,7 @@ final class Controller: NSObject {
     var introActive: Bool { introTimer != nil }
     var introRenderer: GateRenderer?
     var handedOff = false
+    var ignoreOcclusion: Bool { env["LOOK_IGNORE_OCCLUSION"] != nil }
 
     func start() {
         applyForced()
@@ -64,7 +66,7 @@ final class Controller: NSObject {
             t.schedule(deadline: .now() + 2, repeating: 2)
             t.setEventHandler { [weak self] in
                 guard let s = self else { return }
-                log("status running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
+                log("status occl=\(s.windows.map { $0.occlusionState.rawValue }) running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
             }
             t.resume()
             statusTimer = t
@@ -228,7 +230,7 @@ final class Controller: NSObject {
         let now = CFAbsoluteTimeGetCurrent()
         if let s = openStart, now - s >= cfg.settings.unlockOpen_s { openStart = nil }
         for (i, layer) in layers.enumerated() where i < windows.count {
-            if !windows[i].occlusionState.contains(.visible) { continue }
+            if !ignoreOcclusion && !windows[i].occlusionState.contains(.visible) { continue }
             drawDesktop(layer, renderer: r, now: now)
         }
     }

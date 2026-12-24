@@ -45,13 +45,10 @@ cat > "$SAVER/Contents/Resources/timing.json" <<J
 J
 codesign --force --sign - "$SAVER"
 
-# Wallpaper, then the screen saver choice in the same store.
+# Wallpaper. The screen saver choice cannot be written from a script: macOS 14 and later keep it in the
+# wallpaper store, whose entry for a third-party saver is not documented and is reset to the default when it
+# does not decode. So the saver is installed and the captain picks it once in System Settings.
 osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$STILL\""
-sleep 3
-WORK=$(mktemp -d)
-python3 -I set-saver.py "$WALLPAPER_STORE" "$WORK/Index.plist" "$SAVER"
-replace_wallpaper_store "$WORK/Index.plist"
-rm -rf "$WORK"
 # Older macOS reads the saver from this key.
 defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
 
@@ -73,16 +70,16 @@ launchctl bootstrap "gui/$UIDN" "$AGENT_PLIST"
 
 # Read back what macOS holds, so a silent miss is reported.
 sleep 3
-AFTER=$(settings_dump)
 ok=1
-echo "$AFTER" | grep -q "$STILL" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
-echo "$AFTER" | grep -q "com.apple.wallpaper.choice.screen-saver" || { echo "WARNING: wallpaper store does not list the Gate Room screen saver" >&2; ok=0; }
-[ -f "$SAVER/Contents/Resources/timing.json" ] || ok=0
+settings_dump | grep -q "$STILL" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
+[ -f "$SAVER/Contents/Resources/timing.json" ] || { echo "WARNING: saver has no timing.json" >&2; ok=0; }
+launchctl print "gui/$UIDN/$AGENT_LABEL" >/dev/null 2>&1 || { echo "WARNING: desktop agent is not loaded" >&2; ok=0; }
 
 cat <<M
-Installed. The desktop agent starts at each login; the saver is Gate Room.
-One setting is yours: macOS has no script for the lock screen clock font. Open System Settings,
-Wallpaper, Clock Appearance (or Lock Screen) and pick a thin sans-serif weight.
+Installed. The desktop agent starts at each login and the Gate Room saver is in ~/Library/Screen Savers.
+Two settings are yours, because macOS has no script for them:
+  1. System Settings, Screen Saver: pick Gate Room.
+  2. System Settings, Wallpaper, Clock Appearance (or Lock Screen): pick a thin sans-serif weight.
 Undo everything: macos-look/uninstall.sh
 M
 [ $ok = 1 ] || exit 1
