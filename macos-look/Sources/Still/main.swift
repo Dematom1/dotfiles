@@ -3,7 +3,7 @@ import AppKit
 
 // look-still --out FILE [--size WxH] [--state still|open|opening|sleep|intro] [--at 0...1 | seconds for open]
 // Default is the waiting still at 3456 x 2234 that becomes the wallpaper.
-var stats = false
+var stats = false, atGiven = false
 var out = "", size = (3456, 2234), state = "still", at = 0.5, time = 3.0
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
@@ -15,7 +15,7 @@ while !args.isEmpty {
         let p = val().split(separator: "x").compactMap { Int($0) }
         if p.count == 2 { size = (p[0], p[1]) }
     case "--state": state = val()
-    case "--at": at = Double(val()) ?? 0.5
+    case "--at": at = Double(val()) ?? 0.5; atGiven = true
     case "--time": time = Double(val()) ?? 3
     case "--stats": stats = true
     default: FileHandle.standardError.write(Data("unknown option \(a)\n".utf8)); exit(2)
@@ -34,7 +34,7 @@ let sz = (Double(size.0), Double(size.1))
 let u: Uniforms
 switch state {
 case "still": u = ch.still(size: sz)
-case "open": u = ch.open(size: sz, time: time)
+case "open": u = ch.open(size: sz, time: atGiven ? at : time)
 case "opening": u = ch.opening(size: sz, time: time, progress: at)
 case "sleep": u = ch.sleep(size: sz, time: time, progress: at)
 case "intro": u = ch.intro(size: sz, time: time, progress: at)
@@ -47,11 +47,12 @@ if stats {
     print("max=\(mx) mean=\(Double(sum) / Double(bytes.count / 4))")
 }
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-let ctx = bytes.withUnsafeMutableBytes { raw in
-    CGContext(data: raw.baseAddress, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: size.0 * 4,
-              space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+// The context draws into `bytes`, which Swift keeps valid only inside this closure, so the image and PNG are made here.
+let png: Data? = bytes.withUnsafeMutableBytes { raw in
+    guard let ctx = CGContext(data: raw.baseAddress, width: size.0, height: size.1, bitsPerComponent: 8, bytesPerRow: size.0 * 4,
+                              space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+          let img = ctx.makeImage() else { return nil }
+    return NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])
 }
-guard let img = ctx?.makeImage() else { exit(1) }
-let rep = NSBitmapImageRep(cgImage: img)
-guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
+guard let png else { exit(1) }
 try png.write(to: URL(fileURLWithPath: out))

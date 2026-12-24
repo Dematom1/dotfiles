@@ -57,6 +57,10 @@ final class GateRenderer {
         guard let tex = device.makeTexture(descriptor: td), let cb = queue.makeCommandBuffer() else { return nil }
         encode(u, target: tex, commandBuffer: cb)
         cb.commit(); cb.waitUntilCompleted()
+        guard cb.status == .completed else {
+            FileHandle.standardError.write(Data("snapshot failed: \(cb.error?.localizedDescription ?? "command buffer did not complete")\n".utf8))
+            return nil
+        }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         tex.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         return bytes

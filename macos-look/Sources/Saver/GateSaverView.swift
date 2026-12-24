@@ -13,6 +13,7 @@ final class GateSaverView: ScreenSaverView {
     private var ch = Choreography(settings: LookSettings())
     private var startTime = CFAbsoluteTimeGetCurrent()
     private var fadeStart: Double?
+    private var closeDuration = 1.0
     private var stopObserver: NSObjectProtocol?
     /// Frames drawn so far; read by the test host.
     @objc private(set) var framesDrawn = 0
@@ -68,6 +69,8 @@ final class GateSaverView: ScreenSaverView {
         startTime = CFAbsoluteTimeGetCurrent()
         fadeStart = SaverTiming.fadeStart(displaySleep_s: displaySleep(), idleElapsed_s: idleElapsed(),
                                           fade_s: cfg.settings.saverFade_s, testOverride: cfg.testFadeStart_s)
+        closeDuration = SaverTiming.closeDuration(displaySleep_s: displaySleep(), idleElapsed_s: idleElapsed(),
+                                                  fade_s: cfg.settings.saverFade_s, testOverride: cfg.testFadeStart_s)
     }
 
     override func animateOneFrame() {
@@ -80,7 +83,7 @@ final class GateSaverView: ScreenSaverView {
         let sz = (Double(size.width), Double(size.height))
         var u: Uniforms
         if let fs = fadeStart, e >= fs {
-            let p = min(1, (e - fs) / max(cfg.settings.saverFade_s, 1))
+            let p = min(1, (e - fs) / closeDuration)
             u = ch.sleep(size: sz, time: t, progress: p)
         } else {
             u = ch.open(size: sz, time: t)

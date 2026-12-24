@@ -9,7 +9,6 @@ launchctl bootout "gui/$UIDN/$AGENT_LABEL" 2>/dev/null || true
 rm -f "$AGENT_PLIST"
 pkill -u "$UIDN" -f "MacOSLook/LookDesktop.app" 2>/dev/null || true
 rm -rf "$SAVER"
-defaults -currentHost delete com.apple.screensaver moduleDict 2>/dev/null || true
 
 cleanup_files() {
   rm -rf "$SUPPORT/session-marker" "$SUPPORT/gate-room-still-"*.png "$SUPPORT/LookDesktop.app" "$SUPPORT/agent.log"
@@ -23,6 +22,9 @@ if [ ! -f "$BACKUP/recorded" ]; then
 fi
 
 rc=0
+# Only an install sets moduleDict, so it is removed only when an install was recorded; a repeat run keeps
+# the value the first run restored.
+defaults -currentHost delete com.apple.screensaver moduleDict 2>/dev/null || true
 if [ -f "$BACKUP/screensaver.plist" ]; then
   defaults -currentHost import com.apple.screensaver "$BACKUP/screensaver.plist" || rc=1
 fi

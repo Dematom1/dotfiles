@@ -36,6 +36,13 @@ enum SaverTiming {
         if runs <= 0 { return nil }
         return max(0, runs - fade_s)
     }
+
+    /// How long the close takes: the configured time, or the time left before the display turns off when less
+    /// remains, so it still reaches black in time.
+    static func closeDuration(displaySleep_s: Double, idleElapsed_s: Double, fade_s: Double, testOverride: Double?) -> Double {
+        if testOverride != nil || displaySleep_s <= 0 { return max(fade_s, 1) }
+        return max(1, min(fade_s, displaySleep_s - idleElapsed_s))
+    }
 }
 
 /// A login session is identified by the loginwindow process serving it; a new login starts a new one.

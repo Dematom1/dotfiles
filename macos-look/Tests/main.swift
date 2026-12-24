@@ -60,6 +60,8 @@ d.displayAsleep = true; check(Policy.pauseReason(d) == "display-asleep", "pauses
 check(SaverTiming.fadeStart(displaySleep_s: 7200, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 7200 - 1200 - 90, "fade starts saverFade_s before display off, counting from the last input")
 check(SaverTiming.fadeStart(displaySleep_s: 0, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when the display never turns off")
 check(SaverTiming.fadeStart(displaySleep_s: 1000, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when display off comes before the saver")
+check(SaverTiming.closeDuration(displaySleep_s: 1250, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 50, "the close is capped to the 50 s left before display off")
+check(SaverTiming.closeDuration(displaySleep_s: 7200, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 90, "the close keeps the configured time when enough remains")
 check(SaverTiming.fadeStart(displaySleep_s: 1250, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 0, "fade starts at once when less than saverFade_s remains")
 
 // Per-session marker.

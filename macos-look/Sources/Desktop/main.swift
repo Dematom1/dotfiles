@@ -59,7 +59,7 @@ final class Controller: NSObject {
         screenSignature = signature()
         refreshPower()
         observe()
-        if shouldPlayIntro() { startIntro() }
+        if shouldPlayIntro(), startIntro() { try? sessionIdentity().write(to: markerURL(), atomically: true, encoding: .utf8) }
         update()
         // Transitions are always logged. The periodic status line wakes the process, so tests ask for it.
         if env["LOOK_STATUS_LOG"] != nil {
@@ -265,12 +265,12 @@ final class Controller: NSObject {
         let stored = try? String(contentsOf: url, encoding: .utf8)
         let play = env["LOOK_FORCE_INTRO"] != nil || SessionMarker.shouldPlayOpening(current: id, stored: stored)
         if !play { log("opening skipped: already played this session") }
-        try? id.write(to: url, atomically: true, encoding: .utf8)
         return play
     }
 
-    func startIntro() {
-        guard let r = GateRenderer(bundle: .main) else { return }
+    /// False when no renderer could start, so the session marker stays unset and the next launch retries.
+    func startIntro() -> Bool {
+        guard let r = GateRenderer(bundle: .main) else { return false }
         introRenderer = r
         handedOff = false
         introStart = CFAbsoluteTimeGetCurrent()
@@ -311,6 +311,7 @@ final class Controller: NSObject {
                 p.sendEvent(e)
             }
         }
+        return true
     }
 
     func drawIntro(_ layer: CAMetalLayer, renderer r: GateRenderer, elapsed e: Double) {

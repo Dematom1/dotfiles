@@ -14,7 +14,14 @@ mkdir -p "$SUPPORT" "$BACKUP" "$SAVER_DIR" "$HOME/Library/LaunchAgents"
 if [ ! -f "$BACKUP/recorded" ]; then
   settings_dump > "$BACKUP/settings-before.txt"
   if [ -f "$WALLPAPER_STORE" ]; then cp "$WALLPAPER_STORE" "$BACKUP/Index.plist"; fi
-  defaults -currentHost export com.apple.screensaver "$BACKUP/screensaver.plist" 2>/dev/null || true
+  # An absent domain has nothing to back up; an existing one must export, or the original cannot be restored.
+  if defaults -currentHost read com.apple.screensaver >/dev/null 2>&1; then
+    if ! defaults -currentHost export com.apple.screensaver "$BACKUP/screensaver.plist" 2>/dev/null || [ ! -s "$BACKUP/screensaver.plist" ]; then
+      rm -f "$BACKUP/screensaver.plist" "$BACKUP/settings-before.txt" "$BACKUP/Index.plist"
+      echo "could not back up the screen saver settings; nothing was changed" >&2
+      exit 1
+    fi
+  fi
   date -u +%FT%TZ > "$BACKUP/recorded"
   echo "recorded earlier wallpaper and screen saver in $BACKUP"
 fi
