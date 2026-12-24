@@ -93,7 +93,7 @@ ok=1
 # macOS kept, because an entry it cannot read is reset.
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 2
-  FRONT=$(read_wallpaper)
+  FRONT=$(read_wallpaper) || true
   if [ "$(sort -u <<<"$FRONT")" = "$STILL" ]; then break; fi
 done
 sleep 3
