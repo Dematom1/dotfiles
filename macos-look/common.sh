@@ -24,9 +24,10 @@ settings_dump() {
 # Swaps the wallpaper store while WallpaperAgent cannot touch it: suspended during the copy, then killed so
 # launchd starts a fresh one that reads the new file.
 replace_wallpaper_store() {
+  local rc=0
   killall -STOP WallpaperAgent 2>/dev/null || true
-  cp "$1" "$WALLPAPER_STORE.new" && mv "$WALLPAPER_STORE.new" "$WALLPAPER_STORE"
-  local rc=$?
+  # Guarded so set -e in the caller can never skip the kill below and leave the agent suspended.
+  { cp "$1" "$WALLPAPER_STORE.new" && mv "$WALLPAPER_STORE.new" "$WALLPAPER_STORE"; } || rc=$?
   killall -KILL WallpaperAgent 2>/dev/null || true
   return $rc
 }
