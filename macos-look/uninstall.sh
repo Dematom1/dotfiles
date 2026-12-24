@@ -36,11 +36,11 @@ fi
 same=0
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 2
-  if [ "$(settings_dump)" = "$(cat "$BACKUP/settings-before.txt")" ]; then same=1; break; fi
+  if [ "$(settings_dump | unset_alike)" = "$(unset_alike < "$BACKUP/settings-before.txt")" ]; then same=1; break; fi
 done
 if [ $rc -ne 0 ] || [ $same -ne 1 ]; then
   echo "could not confirm the earlier settings are back; the recording is kept in $BACKUP" >&2
-  diff <(cat "$BACKUP/settings-before.txt") <(settings_dump) >&2 || true
+  diff <(unset_alike < "$BACKUP/settings-before.txt") <(settings_dump | unset_alike) >&2 || true
   exit 1
 fi
 cleanup_files
