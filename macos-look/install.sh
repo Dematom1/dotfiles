@@ -71,7 +71,9 @@ launchctl bootstrap "gui/$UIDN" "$AGENT_PLIST"
 # Read back what macOS holds, so a silent miss is reported.
 sleep 3
 ok=1
-settings_dump | grep -q "$STILL" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
+# Captured first: under pipefail, grep -q closing the pipe early would fail the pipeline.
+AFTER=$(settings_dump)
+grep -q "$STILL" <<<"$AFTER" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
 [ -f "$SAVER/Contents/Resources/timing.json" ] || { echo "WARNING: saver has no timing.json" >&2; ok=0; }
 launchctl print "gui/$UIDN/$AGENT_LABEL" >/dev/null 2>&1 || { echo "WARNING: desktop agent is not loaded" >&2; ok=0; }
 
