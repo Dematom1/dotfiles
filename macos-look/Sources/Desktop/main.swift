@@ -8,6 +8,8 @@ import Metal
 //   LOOK_STATE_DIR=dir                            where the per-session marker lives
 //   LOOK_FORCE_INTRO=1                            play the login opening regardless of marker
 //   LOOK_NO_DESKTOP=1                             play only the opening, never start the desktop
+//   LOOK_FORCE_REDUCE_MOTION=1                    behave as if Reduce Motion is on
+//   LOOK_STATUS_LOG=1                             log a status line every 2 s
 
 func log(_ s: String) {
     FileHandle.standardError.write(Data("[look] \(s)\n".utf8))
@@ -16,10 +18,13 @@ func log(_ s: String) {
 final class ClickView: NSView {
     var onClick: (() -> Void)?
     override func mouseDown(with event: NSEvent) { onClick?() }
+    override func rightMouseDown(with event: NSEvent) { onClick?() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
+// The opening must never take keyboard focus: typing after login goes to the apps behind it.
 final class IntroPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
 
 final class Controller: NSObject {
@@ -43,6 +48,8 @@ final class Controller: NSObject {
     var introTimer: DispatchSourceTimer?
     var introStart = CFAbsoluteTimeGetCurrent()
     var introActive: Bool { introTimer != nil }
+    var introRenderer: GateRenderer?
+    var handedOff = false
 
     func start() {
         applyForced()
@@ -51,14 +58,17 @@ final class Controller: NSObject {
         observe()
         if shouldPlayIntro() { startIntro() }
         update()
-        let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(deadline: .now() + 5, repeating: 5)
-        t.setEventHandler { [weak self] in
-            guard let s = self else { return }
-            log("status occl=\(s.windows.map { $0.occlusionState.rawValue }) running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
+        // Transitions are always logged. The periodic status line wakes the process, so tests ask for it.
+        if env["LOOK_STATUS_LOG"] != nil {
+            let t = DispatchSource.makeTimerSource(queue: .main)
+            t.schedule(deadline: .now() + 2, repeating: 2)
+            t.setEventHandler { [weak self] in
+                guard let s = self else { return }
+                log("status running=\(s.running) intro=\(s.introActive) reason=\(Policy.pauseReason(s.state) ?? "none") frames=\(s.frames)")
+            }
+            t.resume()
+            statusTimer = t
         }
-        t.resume()
-        statusTimer = t
     }
     var statusTimer: DispatchSourceTimer?
 
@@ -80,15 +90,14 @@ final class Controller: NSObject {
     func signature() -> String { NSScreen.screens.map { "\($0.frame)" }.joined(separator: "|") }
 
     func refreshPower() {
-        if forcedPower { state.onBattery = false; state.lowPowerMode = false; return }
-        if !forcedBattery {
+        if forcedPower { state.onBattery = false }
+        else if !forcedBattery {
             let info = IOPSCopyPowerSourcesInfo().takeRetainedValue()
             let type = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?
             state.onBattery = (type == kIOPSBatteryPowerValue)
         }
-        if !forced.contains("lowpower") {
-            state.lowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
+        if forced.contains("lowpower") { state.lowPowerMode = true }
+        else { state.lowPowerMode = forcedPower ? false : ProcessInfo.processInfo.isLowPowerModeEnabled }
     }
 
     func observe() {
@@ -99,6 +108,8 @@ final class Controller: NSObject {
         on("com.apple.screenIsLocked") { [self] in state.locked = true; update() }
         on("com.apple.screenIsUnlocked") { [self] in
             if !forced.contains("locked") { state.locked = false }
+            log("unlock")
+            if running { openStart = CFAbsoluteTimeGetCurrent(); log("unlock opening (already running)") }
             update()
         }
         on("com.apple.screensaver.didstart") { [self] in state.screenSaverRunning = true; update() }
@@ -140,10 +151,10 @@ final class Controller: NSObject {
         if introActive { return }
         let reason = Policy.pauseReason(state)
         if reason == nil && !running {
-            log("resume")
+            log("resume: opening \(cfg.settings.unlockOpen_s) s from the still")
             startDesktop(bloom: true)
         } else if let r = reason, running {
-            log("pause: \(r)")
+            log("pause: \(r) frames=\(frames)")
             stopDesktop()
         }
     }
@@ -177,7 +188,8 @@ final class Controller: NSObject {
     func buildWindows() {
         guard let r = renderer else { return }
         for screen in NSScreen.screens {
-            let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
+            // With screen: given, the rect is relative to that screen, so the origin must be zero.
+            let w = NSWindow(contentRect: CGRect(origin: .zero, size: screen.frame.size), styleMask: .borderless, backing: .buffered, defer: false, screen: screen)
             w.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
             w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
             w.isOpaque = true; w.hasShadow = false; w.ignoresMouseEvents = true
@@ -192,26 +204,32 @@ final class Controller: NSObject {
             v.wantsLayer = true
             v.layer = layer
             w.contentView = v
+            // Frame 0 is drawn before the window appears so no black flash shows over the still.
+            drawDesktop(layer, renderer: r, now: CFAbsoluteTimeGetCurrent())
             w.orderFrontRegardless()
             windows.append(w); layers.append(layer)
         }
     }
 
+    func drawDesktop(_ layer: CAMetalLayer, renderer r: GateRenderer, now: CFAbsoluteTime) {
+        let t = (now - clockStart) * cfg.settings.speed_x
+        let size = (Double(layer.drawableSize.width), Double(layer.drawableSize.height))
+        let u: Uniforms
+        if let s = openStart {
+            let b = (now - s) / max(cfg.settings.unlockOpen_s, 0.1)
+            u = b >= 1 ? ch.open(size: size, time: t) : ch.opening(size: size, time: t, progress: b)
+        } else { u = ch.open(size: size, time: t) }
+        r.draw(u, to: layer)
+        frames += 1
+    }
+
     func tick() {
         guard let r = renderer else { return }
         let now = CFAbsoluteTimeGetCurrent()
-        let t = (now - clockStart) * cfg.settings.speed_x
+        if let s = openStart, now - s >= cfg.settings.unlockOpen_s { openStart = nil }
         for (i, layer) in layers.enumerated() where i < windows.count {
             if !windows[i].occlusionState.contains(.visible) { continue }
-            let size = (Double(layer.drawableSize.width), Double(layer.drawableSize.height))
-            var u: Uniforms
-            if let s = openStart {
-                let b = (now - s) / max(cfg.settings.unlockOpen_s, 0.1)
-                if b >= 1 { openStart = nil; u = ch.open(size: size, time: t) }
-                else { u = ch.opening(size: size, time: t, progress: b) }
-            } else { u = ch.open(size: size, time: t) }
-            r.draw(u, to: layer)
-            frames += 1
+            drawDesktop(layer, renderer: r, now: now)
         }
     }
 
@@ -237,7 +255,7 @@ final class Controller: NSObject {
     }
 
     func shouldPlayIntro() -> Bool {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { log("opening skipped: reduce motion"); return false }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || env["LOOK_FORCE_REDUCE_MOTION"] != nil { log("opening skipped: reduce motion"); return false }
         if state.locked { return false }
         let id = sessionIdentity()
         let url = markerURL()
@@ -250,11 +268,12 @@ final class Controller: NSObject {
 
     func startIntro() {
         guard let r = GateRenderer(bundle: .main) else { return }
-        renderer = r
+        introRenderer = r
+        handedOff = false
         introStart = CFAbsoluteTimeGetCurrent()
         clockStart = introStart
         for screen in NSScreen.screens {
-            let p = IntroPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false, screen: screen)
+            let p = IntroPanel(contentRect: CGRect(origin: .zero, size: screen.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false, screen: screen)
             p.level = .screenSaver
             p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
             p.isOpaque = true; p.hasShadow = false; p.hidesOnDeactivate = false
@@ -267,6 +286,7 @@ final class Controller: NSObject {
             v.wantsLayer = true; v.layer = layer
             v.onClick = { [weak self] in self?.endIntro() }
             p.contentView = v
+            drawIntro(layer, renderer: r, elapsed: 0)
             p.orderFrontRegardless()
             introPanels.append(p); introLayers.append(layer)
         }
@@ -278,17 +298,27 @@ final class Controller: NSObject {
         log("opening start")
     }
 
+    func drawIntro(_ layer: CAMetalLayer, renderer r: GateRenderer, elapsed e: Double) {
+        let size = (Double(layer.drawableSize.width), Double(layer.drawableSize.height))
+        r.draw(ch.intro(size: size, time: e * cfg.settings.speed_x, progress: e / cfg.settings.opening_s), to: layer)
+    }
+
     func introTick() {
-        guard let r = renderer else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        let e = now - introStart
+        guard let r = introRenderer else { return }
+        let e = CFAbsoluteTimeGetCurrent() - introStart
         let total = cfg.settings.opening_s
         if e >= total { endIntro(); return }
-        let alpha = min(1, (total - e) / 0.4)
+        let fade = 0.4
+        // The desktop starts under the panel, already in the open state the opening ends on, so the
+        // panel's fade-out reveals a moving desktop (or the still on battery) with no second opening.
+        if e >= total - fade && !handedOff {
+            handedOff = true
+            if Policy.pauseReason(state) == nil && !running { startDesktop(bloom: false) }
+        }
+        let alpha = min(1, (total - e) / fade)
         for (i, layer) in introLayers.enumerated() {
             introPanels[i].alphaValue = CGFloat(alpha)
-            let size = (Double(layer.drawableSize.width), Double(layer.drawableSize.height))
-            r.draw(ch.intro(size: size, time: e * cfg.settings.speed_x, progress: e / total), to: layer)
+            drawIntro(layer, renderer: r, elapsed: e)
         }
     }
 
@@ -297,7 +327,7 @@ final class Controller: NSObject {
         introTimer?.cancel(); introTimer = nil
         introPanels.forEach { $0.orderOut(nil); $0.contentView = nil; $0.close() }
         introPanels.removeAll(); introLayers.removeAll()
-        renderer = nil
+        introRenderer = nil
         log("opening end")
         update()
     }
@@ -307,5 +337,8 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let controller = Controller()
 DispatchQueue.main.async { controller.start() }
-signal(SIGTERM) { _ in exit(0) }
+signal(SIGTERM, SIG_IGN)
+let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termSource.setEventHandler { exit(0) }
+termSource.resume()
 app.run()

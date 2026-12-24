@@ -10,12 +10,23 @@ UIDN=$(id -u)
 
 # One desktop picture path per line (the desktop image, per display).
 read_wallpaper() {
-  osascript -l JavaScript -e 'Application("System Events").desktops().map(function(d){return d.picture()}).join("\n")'
+  osascript -l JavaScript -e 'Application("System Events").desktops().map(function(d){return d.picture()}).join("\n")' 2>&1
 }
 # Everything that identifies the wallpaper and screen saver choice, for before/after comparison.
 settings_dump() {
   echo "== desktop pictures"; read_wallpaper
   echo "== wallpaper store (providers)"; plutil -p "$WALLPAPER_STORE" 2>/dev/null | grep -E 'Provider|"Type"' || true
-  echo "== screensaver defaults"; defaults -currentHost read com.apple.screensaver 2>&1 || true
+  echo "== screensaver defaults"
+  for k in idleTime moduleDict CleanExit tokenRemovalAction showClock; do
+    echo "$k: $(defaults -currentHost read com.apple.screensaver $k 2>&1 | tr '\n' ' ')"
+  done
 }
-restart_wallpaper_agent() { killall WallpaperAgent 2>/dev/null || true; sleep 2; }
+# Swaps the wallpaper store while WallpaperAgent cannot touch it: suspended during the copy, then killed so
+# launchd starts a fresh one that reads the new file.
+replace_wallpaper_store() {
+  killall -STOP WallpaperAgent 2>/dev/null || true
+  cp "$1" "$WALLPAPER_STORE.new" && mv "$WALLPAPER_STORE.new" "$WALLPAPER_STORE"
+  local rc=$?
+  killall -KILL WallpaperAgent 2>/dev/null || true
+  return $rc
+}

@@ -18,11 +18,10 @@ guard let view = cls.init(frame: NSRect(origin: .zero, size: frame.size), isPrev
 win.contentView = view
 win.orderFrontRegardless()
 view.startAnimation()
-DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-    // animateOneFrame sets the drawable size to half of the view in pixels, so a stretched value proves it drew.
-    let sz = (view.layer as? CAMetalLayer)?.drawableSize ?? .zero
-    print("drawable size after 1 s: \(Int(sz.width)) x \(Int(sz.height))")
-    if sz.width < 100 { print("FAIL: saver never drew"); exit(4) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+    let n = (view.value(forKey: "framesDrawn") as? Int) ?? 0
+    print("frames drawn after 1.2 s: \(n)")
+    if n < 10 { print("FAIL: saver barely drew"); exit(4) }
 }
 DispatchQueue.main.asyncAfter(deadline: .now() + runFor) {
     print("posting willstop")

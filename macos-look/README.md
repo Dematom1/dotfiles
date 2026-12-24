@@ -13,7 +13,7 @@ gate is open. No footage, logos, fonts or sounds from any show; the art is drawn
 | Unlock | The gate opens for `unlockOpen_s` at desktop level | `com.apple.screenIsUnlocked` |
 
 Settings live in `settings.json` (the values chosen on the plan card). Edit and run `just look-install` again.
-The saver learns the display-off time at install; rerun the install after changing Energy settings.
+The saver learns the display-off time at install; rerun the install after changing Energy settings. It counts from the last key or mouse input, so it reaches black as the display turns off however it started.
 
 ## Commands
 
@@ -24,8 +24,10 @@ The saver learns the display-off time at install; rerun the install after changi
 - `just look-test` runs `test.sh` (choreography, pause policy, saver timing, session marker, off-screen renders)
   and `test-saver.sh` (loads the saver in a 480x300 window and checks it quits on willstop).
 
-By hand, without the script: System Settings, Wallpaper, pick your old picture; Screen Saver, pick an Apple aerial;
-then delete `~/Library/Screen Savers/GateRoom.saver` and `~/Library/LaunchAgents/local.macoslook.desktop.plist`.
+By hand, without the script: run `launchctl bootout gui/$(id -u)/local.macoslook.desktop`, delete
+`~/Library/LaunchAgents/local.macoslook.desktop.plist`, `~/Library/Screen Savers/GateRoom.saver` and
+`~/Library/Application Support/MacOSLook`; then in System Settings pick your old picture under Wallpaper and an
+Apple aerial under Screen Saver.
 
 ## Limits
 
@@ -38,4 +40,4 @@ then delete `~/Library/Screen Savers/GateRoom.saver` and `~/Library/LaunchAgents
 ## Test-only environment variables for `LookDesktop`
 
 `LOOK_FORCE` (comma list of `battery`, `power`, `lowpower`, `pressure`, `locked`), `LOOK_STATE_DIR`,
-`LOOK_FORCE_INTRO`, `LOOK_NO_DESKTOP`.
+`LOOK_FORCE_INTRO`, `LOOK_NO_DESKTOP`, `LOOK_FORCE_REDUCE_MOTION`, `LOOK_STATUS_LOG`.

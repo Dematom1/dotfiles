@@ -7,18 +7,24 @@ rm -rf "$OUT"; mkdir -p "$OUT/still/resources"
 SHARED=(Sources/Shared/Settings.swift Sources/Shared/Choreography.swift Sources/Shared/Policy.swift Sources/Shared/Renderer.swift)
 SWIFTFLAGS=(-O -swift-version 5 -target arm64-apple-macosx14.0)
 
-# Precompile the shader when the Metal toolchain exists (keeps memory low); otherwise ship the source,
-# which the renderer compiles at launch.
+# Precompile the shader once when the Metal toolchain exists (keeps memory low). Without the toolchain,
+# ship the source, which the renderer compiles at launch. Any other compile error fails the build.
+mkdir -p "$OUT"
+SHADER=Gate.metallib
+if xcrun -sdk macosx metal -c Sources/Shared/Gate.metal -o "$OUT/Gate.air" 2> "$OUT/metal.err"; then
+  xcrun -sdk macosx metallib "$OUT/Gate.air" -o "$OUT/Gate.metallib"
+elif grep -q "missing Metal Toolchain" "$OUT/metal.err"; then
+  echo "note: Metal toolchain missing, shipping shader source (run: xcodebuild -downloadComponent MetalToolchain)" >&2
+  SHADER=Gate.metal
+  cp Sources/Shared/Gate.metal "$OUT/Gate.metal"
+else
+  cat "$OUT/metal.err" >&2
+  exit 1
+fi
 shader_into() {
-  local dir=$1; mkdir -p "$dir"
-  if xcrun -sdk macosx metal -c Sources/Shared/Gate.metal -o "$OUT/Gate.air" 2>/dev/null &&
-     xcrun -sdk macosx metallib "$OUT/Gate.air" -o "$dir/Gate.metallib" 2>/dev/null; then
-    :
-  else
-    echo "note: Metal toolchain missing, shipping shader source (run: xcodebuild -downloadComponent MetalToolchain)" >&2
-    cp Sources/Shared/Gate.metal "$dir/"
-  fi
-  cp settings.json "$dir/settings.json"
+  mkdir -p "$1"
+  cp "$OUT/$SHADER" "$1/"
+  cp settings.json "$1/settings.json"
 }
 
 # still exporter
@@ -58,7 +64,7 @@ cat > "$SAVER/Contents/Info.plist" <<P
 <key>CFBundleName</key><string>GateRoom</string>
 <key>CFBundleExecutable</key><string>GateRoom</string>
 <key>CFBundlePackageType</key><string>BNDL</string>
-<key>NSPrincipalClass</key><string>GateRoomSaver.GateSaverView</string>
+<key>NSPrincipalClass</key><string>GateSaverView</string>
 </dict></plist>
 P
 codesign --force --sign - "$SAVER"

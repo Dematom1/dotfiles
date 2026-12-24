@@ -5,7 +5,6 @@ var failures = 0
 func check(_ ok: Bool, _ name: String) {
     if ok { print("ok   \(name)") } else { print("FAIL \(name)"); failures += 1 }
 }
-func near(_ a: Float, _ b: Float, _ eps: Float = 1e-4) -> Bool { abs(a - b) < eps }
 func litSum(_ u: Uniforms) -> Float { u.lit.0 + u.lit.1 + u.lit.2 + u.lit.3 + u.lit.4 + u.lit.5 + u.lit.6 + u.lit.7 + u.lit.8 }
 
 let s = LookSettings()          // the card's answers are the defaults
@@ -55,12 +54,13 @@ d.lowPowerMode = true; check(Policy.pauseReason(d) == "low-power-mode", "pauses 
 d.memoryPressure = true; check(Policy.pauseReason(d) == "memory-pressure", "pauses under memory pressure"); d = DesktopState()
 d.locked = true; check(Policy.pauseReason(d) == "locked", "pauses while locked"); d = DesktopState()
 d.screenSaverRunning = true; check(Policy.pauseReason(d) == "screensaver", "pauses while the saver runs"); d = DesktopState()
+d.displayAsleep = true; check(Policy.pauseReason(d) == "display-asleep", "pauses while the display is asleep"); d = DesktopState()
 
 // Saver timing: reaches black exactly when the display turns off.
-check(SaverTiming.fadeStart(displaySleep_s: 7200, saverIdle_s: 1200, fade_s: 90, testOverride: nil) == 7200 - 1200 - 90, "fade starts saverFade_s before display off")
-check(SaverTiming.fadeStart(displaySleep_s: 0, saverIdle_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when the display never turns off")
-check(SaverTiming.fadeStart(displaySleep_s: 1000, saverIdle_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when display off comes before the saver")
-check(SaverTiming.fadeStart(displaySleep_s: 1250, saverIdle_s: 1200, fade_s: 90, testOverride: nil) == 0, "fade starts at once when less than saverFade_s remains")
+check(SaverTiming.fadeStart(displaySleep_s: 7200, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 7200 - 1200 - 90, "fade starts saverFade_s before display off, counting from the last input")
+check(SaverTiming.fadeStart(displaySleep_s: 0, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when the display never turns off")
+check(SaverTiming.fadeStart(displaySleep_s: 1000, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == nil, "no fade when display off comes before the saver")
+check(SaverTiming.fadeStart(displaySleep_s: 1250, idleElapsed_s: 1200, fade_s: 90, testOverride: nil) == 0, "fade starts at once when less than saverFade_s remains")
 
 // Per-session marker.
 check(SessionMarker.shouldPlayOpening(current: "422-1", stored: nil), "opening plays on first launch in a session")

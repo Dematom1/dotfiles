@@ -35,7 +35,6 @@ struct LookConfig: Codable {
     var settings = LookSettings()
     var displaySleepAC_s: Double = 0       // 0 = never
     var displaySleepBattery_s: Double = 0
-    var saverIdle_s: Double = 1200
     /// Test hook: begin the saver's close this many seconds after it starts.
     var testFadeStart_s: Double? = nil
 
@@ -49,7 +48,6 @@ struct LookConfig: Codable {
            let t = try? JSONDecoder().decode(Timing.self, from: data) {
             cfg.displaySleepAC_s = t.displaySleepAC_s
             cfg.displaySleepBattery_s = t.displaySleepBattery_s
-            cfg.saverIdle_s = t.saverIdle_s
             cfg.testFadeStart_s = t.testFadeStart_s
         }
         return cfg
@@ -57,7 +55,6 @@ struct LookConfig: Codable {
     struct Timing: Codable {
         var displaySleepAC_s: Double
         var displaySleepBattery_s: Double
-        var saverIdle_s: Double
         var testFadeStart_s: Double?
     }
 }

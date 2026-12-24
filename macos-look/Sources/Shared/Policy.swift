@@ -26,11 +26,13 @@ enum Policy {
 /// When the saver starts closing to black so it reaches black as the display turns off.
 enum SaverTiming {
     /// Seconds after the saver starts at which the close begins, or nil when the display never turns off
-    /// (or already would have) so the saver just shows the open state.
-    static func fadeStart(displaySleep_s: Double, saverIdle_s: Double, fade_s: Double, testOverride: Double?) -> Double? {
+    /// (or already would have) so the saver just shows the open state. The display turns off a fixed time
+    /// after the last input, so `idleElapsed_s` (time since the last input when the saver started) is
+    /// right whether the saver began on idle or from a hot corner.
+    static func fadeStart(displaySleep_s: Double, idleElapsed_s: Double, fade_s: Double, testOverride: Double?) -> Double? {
         if let o = testOverride { return o }
         if displaySleep_s <= 0 { return nil }
-        let runs = displaySleep_s - saverIdle_s
+        let runs = displaySleep_s - idleElapsed_s
         if runs <= 0 { return nil }
         return max(0, runs - fade_s)
     }

@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Every field is a 4-byte float so the Swift struct in Renderer.swift has the same layout.
+// Every field is a 4-byte float so Uniforms in Choreography.swift has the same layout.
 struct U {
     float resX, resY;
     float time;
@@ -203,7 +203,6 @@ fragment float4 fmain(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
         float halfW = mix(s, s * 0.45, clamp(ty, 0.0, 1.0));
         float inside = (ty >= 0.0 && ty <= 1.0) ? 1.0 - smoothstep(halfW - pw, halfW + pw, abs(lp.x)) : 0.0;
         col = mix(col, hsl(212, 0.10, 0.40), inside);
-        float edge = inside * (1.0 - (1.0 - smoothstep(halfW - 0.012, halfW, abs(lp.x))) * 0.0);
         float tyl = (lp.y + s * 0.35) / (s * 0.85);
         float hwl = mix(s * 0.55, 0.0, clamp(tyl, 0.0, 1.0));
         float tri = (tyl >= 0.0 && tyl <= 1.0) ? 1.0 - smoothstep(hwl - pw, hwl + pw, abs(lp.x)) : 0.0;
@@ -212,7 +211,6 @@ fragment float4 fmain(VOut in [[stage_in]], constant U &u [[buffer(0)]]) {
         col = mix(col, L > 0.0 ? mix(off, on, 0.35 + 0.65 * L) : off, tri * inside);
         float glow = exp(-pow(length(d) / (s * 1.4), 2.0));
         col += hsl(28, 1.0, 0.6) * 0.55 * L * glow;
-        (void)edge;
     }
 
     // Opening surge: flash in the well, then a wave past the ring.

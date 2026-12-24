@@ -14,6 +14,8 @@ final class GateSaverView: ScreenSaverView {
     private var startTime = CFAbsoluteTimeGetCurrent()
     private var fadeStart: Double?
     private var stopObserver: NSObjectProtocol?
+    /// Frames drawn so far; read by the test host.
+    @objc private(set) var framesDrawn = 0
 
     override init?(frame: NSRect, isPreview: Bool) {
         super.init(frame: frame, isPreview: isPreview)
@@ -37,11 +39,18 @@ final class GateSaverView: ScreenSaverView {
         layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         self.layer = layer
         metalLayer = layer
-        stopObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NSNotification.Name("com.apple.screensaver.willstop"), object: nil, queue: .main) { _ in
-            // Hosted in legacyScreenSaver, which macOS leaves running after the saver stops.
-            exit(0)
+        // The settings pane's preview shares the host with System Settings, which must not quit.
+        if !isPreview {
+            stopObserver = DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name("com.apple.screensaver.willstop"), object: nil, queue: .main) { _ in
+                // Hosted in legacyScreenSaver, which macOS leaves running after the saver stops.
+                exit(0)
+            }
         }
+    }
+
+    deinit {
+        if let o = stopObserver { DistributedNotificationCenter.default().removeObserver(o) }
     }
 
     private func displaySleep() -> Double {
@@ -50,10 +59,14 @@ final class GateSaverView: ScreenSaverView {
         return type == kIOPSBatteryPowerValue ? cfg.displaySleepBattery_s : cfg.displaySleepAC_s
     }
 
+    private func idleElapsed() -> Double {
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
     override func startAnimation() {
         super.startAnimation()
         startTime = CFAbsoluteTimeGetCurrent()
-        fadeStart = SaverTiming.fadeStart(displaySleep_s: displaySleep(), saverIdle_s: cfg.saverIdle_s,
+        fadeStart = SaverTiming.fadeStart(displaySleep_s: displaySleep(), idleElapsed_s: idleElapsed(),
                                           fade_s: cfg.settings.saverFade_s, testOverride: cfg.testFadeStart_s)
     }
 
@@ -73,6 +86,7 @@ final class GateSaverView: ScreenSaverView {
             u = ch.open(size: sz, time: t)
         }
         r.draw(u, to: layer)
+        framesDrawn += 1
     }
 
     override var hasConfigureSheet: Bool { false }

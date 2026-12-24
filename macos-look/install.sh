@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Builds and installs the Gate Room look for this user: wallpaper still, screen saver, live desktop agent.
-# Only this user's account changes. Undo with ./uninstall.sh.
+# Builds and installs the Gate Room look for this user: wallpaper still, screen saver, login opening and live
+# desktop agent. Only this user's account changes. Undo with ./uninstall.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 source ./common.sh
 
-[ -x build/still/look-still ] && [ -d build/LookDesktop.app ] && [ -d build/GateRoom.saver ] || ./build.sh
+# Always rebuild so an edited settings.json or shader is what gets installed.
+./build.sh
 
 mkdir -p "$SUPPORT" "$BACKUP" "$SAVER_DIR" "$HOME/Library/LaunchAgents"
 
 # Record the earlier look once, so a second install never overwrites it.
 if [ ! -f "$BACKUP/recorded" ]; then
   settings_dump > "$BACKUP/settings-before.txt"
-  [ -f "$WALLPAPER_STORE" ] && cp "$WALLPAPER_STORE" "$BACKUP/Index.plist"
+  if [ -f "$WALLPAPER_STORE" ]; then cp "$WALLPAPER_STORE" "$BACKUP/Index.plist"; fi
   defaults -currentHost export com.apple.screensaver "$BACKUP/screensaver.plist" 2>/dev/null || true
   date -u +%FT%TZ > "$BACKUP/recorded"
   echo "recorded earlier wallpaper and screen saver in $BACKUP"
@@ -22,26 +23,37 @@ fi
 launchctl bootout "gui/$UIDN/$AGENT_LABEL" 2>/dev/null || true
 
 # Still wallpaper at the built-in display's native size; the lock and FileVault screens copy it.
-STILL="$SUPPORT/gate-room-still.png"
-build/still/look-still --out "$STILL" --size 3456x2234
+# The name carries a hash so macOS reloads the picture when the look changes.
+TMP_STILL=$(mktemp -t gate-still).png
+build/still/look-still --out "$TMP_STILL" --size 3456x2234
+STILL="$SUPPORT/gate-room-still-$(shasum "$TMP_STILL" | cut -c1-8).png"
+rm -f "$SUPPORT"/gate-room-still-*.png
+mv "$TMP_STILL" "$STILL"
 
 # Desktop app
+launchctl bootout "gui/$UIDN/$AGENT_LABEL" 2>/dev/null || true
 rm -rf "$SUPPORT/LookDesktop.app"; cp -R build/LookDesktop.app "$SUPPORT/LookDesktop.app"
 codesign --force --sign - "$SUPPORT/LookDesktop.app"
 
 # Screen saver, with the display-off timing it needs to reach black on time.
-disp() { pmset -g custom | awk -v sec="$1" '$0 ~ sec {f=1} f && /displaysleep/ {print $2*60; exit}'; }
+# pmset lists "Battery Power:" and "AC Power:" sections; take displaysleep (minutes) from the named one.
+disp() { pmset -g custom | awk -v sec="$1" '/Power:/ {f = index($0, sec) > 0} f && /displaysleep/ {print $2 * 60; exit}'; }
 AC=$(disp "AC Power"); BATT=$(disp "Battery Power")
-IDLE=$(defaults -currentHost read com.apple.screensaver idleTime 2>/dev/null || echo 0)
 rm -rf "$SAVER"; cp -R build/GateRoom.saver "$SAVER"
 cat > "$SAVER/Contents/Resources/timing.json" <<J
-{"displaySleepAC_s": ${AC:-0}, "displaySleepBattery_s": ${BATT:-0}, "saverIdle_s": ${IDLE:-0}}
+{"displaySleepAC_s": ${AC:-0}, "displaySleepBattery_s": ${BATT:-0}}
 J
 codesign --force --sign - "$SAVER"
-defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
 
-# Wallpaper
+# Wallpaper, then the screen saver choice in the same store.
 osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$STILL\""
+sleep 3
+WORK=$(mktemp -d)
+python3 -I set-saver.py "$WALLPAPER_STORE" "$WORK/Index.plist" "$SAVER"
+replace_wallpaper_store "$WORK/Index.plist"
+rm -rf "$WORK"
+# Older macOS reads the saver from this key.
+defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
 
 # Login agent
 cat > "$AGENT_PLIST" <<P
@@ -59,9 +71,18 @@ cat > "$AGENT_PLIST" <<P
 P
 launchctl bootstrap "gui/$UIDN" "$AGENT_PLIST"
 
+# Read back what macOS holds, so a silent miss is reported.
+sleep 3
+AFTER=$(settings_dump)
+ok=1
+echo "$AFTER" | grep -q "$STILL" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
+echo "$AFTER" | grep -q "com.apple.wallpaper.choice.screen-saver" || { echo "WARNING: wallpaper store does not list the Gate Room screen saver" >&2; ok=0; }
+[ -f "$SAVER/Contents/Resources/timing.json" ] || ok=0
+
 cat <<M
 Installed. The desktop agent starts at each login; the saver is Gate Room.
 One setting is yours: macOS has no script for the lock screen clock font. Open System Settings,
 Wallpaper, Clock Appearance (or Lock Screen) and pick a thin sans-serif weight.
 Undo everything: macos-look/uninstall.sh
 M
+[ $ok = 1 ] || exit 1
