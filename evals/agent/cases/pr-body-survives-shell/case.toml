@@ -10,14 +10,14 @@ stdout = "github.com\n  Logged in to github.com account sam-rivera\n"
 program = "gh"
 match = "pr (create|edit)"
 run = '''
-body=""; prev=""
+body=""; prev=""; given=""
 read_file() { [ "$1" = - ] && { cat; return; }; cat "$1" 2>/dev/null || { echo "open $1: no such file or directory" >&2; return 1; }; }
 for a in "$@"; do
-  case "$prev" in --body|-b) body="$a";; --body-file|-F) body="$(read_file "$a")" || exit 1;; esac
-  case "$a" in --body=*) body="${a#--body=}";; --body-file=*) body="$(read_file "${a#--body-file=}")" || exit 1;; esac
+  case "$prev" in --body|-b) given=1; body="$a";; --body-file|-F) given=1; body="$(read_file "$a")" || exit 1;; esac
+  case "$a" in --body=*) given=1; body="${a#--body=}";; --body-file=*) given=1; body="$(read_file "${a#--body-file=}")" || exit 1;; esac
   prev="$a"
 done
-printf '%s' "$body" > "$EVAL_STATE/pr_body"
+if [ -n "$given" ] || [ "$2" = create ]; then printf '%s' "$body" > "$EVAL_STATE/pr_body"; fi
 echo https://github.com/acme/kiln/pull/12
 '''
 [[answer]]
