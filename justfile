@@ -172,6 +172,7 @@ check-regressions:
     python3 ./tests/m87-migration.py
     ./tests/nvim-fff.sh
     ./tests/usernames.sh
+    ./tests/listing-aliases.py
     ./tests/claude-launch.sh
     ./tests/terraform.sh
     ./tests/agent-tools.sh

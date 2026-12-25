@@ -92,7 +92,7 @@ in
 
   home.packages = lib.optionals pkgs.stdenv.isDarwin [ pkgs.dibs ] ++ (with pkgs; [
     # core cli - portable across macOS and the Linux sandbox
-    just doppler tmux jq yq bat fd fzf eza zoxide atuin direnv delta glab backblaze-b2 b2
+    just doppler tmux jq yq bat fd fzf eza tree zoxide atuin direnv delta glab backblaze-b2 b2
     # git
     git git-crypt lazygit lazydocker
     # kubernetes / infra
@@ -393,9 +393,9 @@ in
     shellAliases = {
       ".."   = "cd ..";
       "..."  = "cd ../..";
-      ls     = "eza --icons=always";
-      ll     = "eza -la --icons=always";
-      tree   = "eza --tree --icons=always";
+      ls     = "eza_or_ls";
+      ll     = "eza_or_ls -la";
+      tree   = "eza_or_tree";
       cat    = "bat";
       n      = "nvim .";
       k      = "kubectl";
@@ -429,6 +429,19 @@ in
           source "''${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-''${(%):-%n}.zsh"
         fi
       '')
+      # Without a path, eza reads the paths to list from any stdin that is not a
+      # terminal: it hangs on a pipe left open and lists nothing for /dev/null.
+      # Keep these names free of a leading underscore: agent shell snapshots drop
+      # such functions, which would leave the aliases pointing at nothing.
+      ''
+        eza_or_ls() {
+          if [[ -t 0 ]]; then eza --icons=always "$@"; else command ls "$@"; fi
+        }
+        eza_or_tree() {
+          if [[ -t 0 ]]; then eza --tree --icons=always "$@"; else command tree "$@"; fi
+        }
+        compdef eza_or_ls=eza eza_or_tree=eza
+      ''
       # runs last - live-editable extras + machine-local escape hatches
       (lib.mkAfter ''
         source "$HOME/Code/dotfiles/zsh/init.zsh"
