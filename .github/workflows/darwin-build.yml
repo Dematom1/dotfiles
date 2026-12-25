@@ -46,7 +46,7 @@ jobs:
           .#darwinConfigurations.work.system
       - name: Export the packages built here
         if: github.ref == 'refs/heads/main'
-        run: scripts/export-built-paths.sh ~/nix-build-cache
+        run: scripts/export-built-paths.py ~/nix-build-cache
       - name: Save the packages built here
         if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
