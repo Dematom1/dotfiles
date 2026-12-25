@@ -23,13 +23,18 @@
       "enabled": false
     },
     {
-      "description": "Nix-packaged CLIs (packages/npm/<name>): checked daily and auto-merged by Renovate once all checks pass. One group, because every PR and every merge starts a full macOS build of both systems",
-      "groupName": "npm CLIs",
+      "description": "Nix-packaged CLIs (packages/npm/<name>): checked daily and auto-merged by Renovate once all checks pass",
       "matchFileNames": ["packages/npm/**"],
       "schedule": ["before 6am"],
       "minimumReleaseAge": "1 day",
       "automerge": true,
       "platformAutomerge": false
+    },
+    {
+      "description": "One PR for the daily packages/npm updates, because every PR and every merge starts a full macOS build of both systems. Not majors: a group renames their branches, so Renovate would forget the closed npm 12 PR (#91) and auto-merge npm 12",
+      "groupName": "npm CLIs",
+      "matchFileNames": ["packages/npm/**"],
+      "matchUpdateTypes": ["minor", "patch"]
     },
     {
       "description": "Group TanStack packages",
@@ -113,9 +118,8 @@
       "matchPackageNames": ["/^python$/", "/^postgres$/", "/^node$/"]
     },
     {
-      "description": "Lock file maintenance: monthly, merged by hand. Must stay last: packageRules outrank the lockFileMaintenance block, so the daily, auto-merged, grouped packages/npm rule would otherwise apply here and rebuild the waiting PR after every merge to main",
+      "description": "Lock file maintenance: monthly, merged by hand. Must stay last: packageRules outrank the lockFileMaintenance block, so the daily, auto-merged packages/npm rule would otherwise apply here and rebuild the waiting PR after every merge to main",
       "matchUpdateTypes": ["lockFileMaintenance"],
-      "groupName": null,
       "schedule": ["before 5am on the first day of the month"],
       "updateNotScheduled": false,
       "automerge": false
