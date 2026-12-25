@@ -288,9 +288,9 @@ Updates arrive as pull requests:
   it moves tag-pinned inputs to upstream's latest stable release once it is a
   day old, refreshes the branch-tracked inputs, opens or refreshes one PR, and
   enables GitHub auto-merge only when main requires `darwin-build`. A PR that
-  already carries the same update is left alone. Opening it needs the repository
-  setting "Allow GitHub Actions to create and approve pull requests"
-  (Settings > Actions > General).
+  already carries the same update is not pushed or built again. Opening it needs
+  the repository setting "Allow GitHub Actions to create and approve pull
+  requests" (Settings > Actions > General).
 - `.github/workflows/darwin-build.yml` builds both Macs' systems and runs
   `nix flake check` on `macos-15` (Apple silicon) for every PR. The main
   ruleset requiring its `darwin-build` check is pending in infrastructure
