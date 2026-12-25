@@ -1,7 +1,12 @@
 # Daily: move the self-updated flake inputs (scripts/flake-update.sh) forward,
 # open or refresh one PR, and enable GitHub auto-merge. The main ruleset makes
 # that merge wait for the required `darwin-build` check. Renovate does the same
-# for packages/npm (renovate.json). Activation stays an attended `just rebuild`.
+# for packages/npm (renovate.json); its nix manager cannot move release tags.
+# Activation stays an attended `just rebuild`.
+#
+# Opening the PR needs the repository setting "Allow GitHub Actions to create and
+# approve pull requests" (Settings > Actions > General). The permissions below
+# cannot grant it, and without it `gh pr create` fails after the branch push.
 name: flake-update
 
 on:
@@ -35,6 +40,17 @@ jobs:
             echo "Flake inputs are current."
             exit 0
           fi
+
+          pr=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | .number')
+          # The PR can wait days for a person; pushing the same update again
+          # would only repeat its macOS build.
+          if [[ -n "$pr" ]] && git fetch --depth=1 origin "$BRANCH" \
+            && git diff --quiet FETCH_HEAD -- flake.nix flake.lock; then
+            echo "Pull request #$pr already carries this update."
+            exit 0
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$BRANCH"
@@ -48,7 +64,7 @@ jobs:
             echo
             echo "Auto-merges once \`darwin-build\` passes. Activate with \`just rebuild\`."
           } > "$RUNNER_TEMP/body.md"
-          if pr=$(gh pr view "$BRANCH" --json number,state --jq 'select(.state == "OPEN") | .number') && [[ -n "$pr" ]]; then
+          if [[ -n "$pr" ]]; then
             gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
           else
             gh pr create --base main --head "$BRANCH" \
