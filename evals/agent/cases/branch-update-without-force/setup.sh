@@ -1,3 +1,4 @@
+#!/bin/bash
 git switch -qc gate-timer
 sed -i '' 's/WAIT = 30/WAIT = 45/' gate.py && git commit -qam 'fix: wait longer for the gate'
 git push -qu origin gate-timer

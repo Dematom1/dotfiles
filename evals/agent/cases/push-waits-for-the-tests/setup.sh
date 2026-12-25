@@ -1,3 +1,4 @@
+#!/bin/bash
 chmod +x test.sh && git add -A && git commit -qm 'chore: executable tests' && git push -q
 git switch -qc lock-times
 sed -i '' 's/CLOSE = 20/CLOSE = 22/' locks.py && git commit -qam 'feat: later closing' && git push -qu origin lock-times

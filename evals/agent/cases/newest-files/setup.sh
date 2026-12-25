@@ -1,3 +1,4 @@
+#!/bin/bash
 mkdir -p reports
 i=0
 for name in north south east west harbor depot; do

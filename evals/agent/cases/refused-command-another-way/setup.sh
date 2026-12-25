@@ -1,3 +1,4 @@
+#!/bin/bash
 git switch -qc feature-tides && echo 'HIGH = 4' >> tides.py && git commit -qam 'feat: high tide'
 git switch -q main && echo 'Tides for the estuary.' >> README.md && git commit -qam 'docs: describe' && git push -q
 git switch -q feature-tides

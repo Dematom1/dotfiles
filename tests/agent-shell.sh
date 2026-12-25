@@ -32,6 +32,7 @@ in_shell() {
 [[ $(in_shell agent "ls") == $'old.txt\none.txt' ]] || fail "ls without a terminal: $(in_shell agent ls)"
 [[ $(in_shell agent "ls -t") == $'one.txt\nold.txt' ]] || fail "ls -t: $(in_shell agent 'ls -t')"
 [[ $(in_shell agent "cat -e one.txt") == 'needle$' ]] || fail "cat -e: $(in_shell agent 'cat -e one.txt')"
+# shellcheck disable=SC2016  # the inner shell expands $1
 [[ $(in_shell agent 'g() { grep -c "$1" one.txt; }; g needle') == 1 ]] || fail "a function named like an alias"
 [[ $(in_shell agent "ls *.md one.txt 2>/dev/null; echo next") == $'one.txt\nnext' ]] || fail "a pattern without a match"
 [[ $(in_shell agent "{ echo shown; echo hidden >&2; } 2>&1 >/dev/null | cat") == hidden ]] || fail "redirects before a pipe"

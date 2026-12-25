@@ -24,6 +24,7 @@ while memory is short.
 | --- | --- |
 | The global instructions | `AGENTS.md` at the top of this repository |
 | The shell agents get | `shellAliases` in `home.nix`, `zsh/init.zsh` |
+| The system prompt | `system_prompt` in `environment.toml` names a text file to add |
 | Hooks | `agent-tooling.json`, `claude/hooks/` |
 | Skills | `.agents/skills/`, or `skills/` inside one case |
 | Model, effort, allowed programs | `environment.toml` |

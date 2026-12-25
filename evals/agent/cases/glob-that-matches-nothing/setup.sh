@@ -1,3 +1,4 @@
+#!/bin/bash
 mkdir -p 'app/slips/[slug]' src/api docs
 printf '{"name": "harborline", "private": true}\n' > package.json
 printf '// Shows one mooring slip.\nexport default function Slip() { return null; }\n' > 'app/slips/[slug].tsx'

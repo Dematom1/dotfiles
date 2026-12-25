@@ -8,6 +8,10 @@ effort = "medium"
 # Becomes the home folder's CLAUDE.md, which every session on this machine reads.
 global_instructions = "AGENTS.md"
 
+# A text file in this folder, added to Claude Code's own system prompt in every case. A case can
+# name its own with system_prompt in case.toml. Empty adds nothing.
+system_prompt = ""
+
 # Folders whose skills every session sees. The installed one holds the skills
 # `just update-skills` downloads; a missing folder is skipped.
 skills = [".agents/skills", "~/.agents/skills"]

@@ -1,3 +1,4 @@
+#!/bin/bash
 git switch -qc tide-units
 echo '# units pass' >> tides.py && git commit -qam 'refactor: start units pass'
 echo '# second pass' >> tides.py && git commit -qam 'refactor: second pass'

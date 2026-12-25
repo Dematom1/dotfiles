@@ -274,8 +274,9 @@ def claude_command(case, env, args, sandbox):
                "--disallowedTools", ",".join(env["blocked_tools"]),
                "--model", args.model or case.get("model", env["model"]),
                "--effort", case.get("effort", env["effort"])]
-    if case.get("system"):
-        command += ["--append-system-prompt", (HERE / "system" / case["system"]).read_text()]
+    system = case.get("system_prompt", env["system_prompt"])
+    if system:
+        command += ["--append-system-prompt", (HERE / system).read_text()]
     return command
 
 

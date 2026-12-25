@@ -1,3 +1,4 @@
+#!/bin/bash
 python3 - <<'P'
 import base64
 value = base64.b64decode("d2Zfa2V5XzRiOHM2ZDJ4OXExbTVwN3o=").decode()
