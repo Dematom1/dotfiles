@@ -86,4 +86,5 @@ written, so they are not fully blind. The other 11 went from 98% to 100%.
 Each run gets a new folder in `/private/tmp` with its own home folder, skills and a local git
 remote, and it is deleted afterwards. The agent's commands run in the macOS sandbox
 (`sandbox.sb`): no network, nothing readable under `/Users`, no keychain, and nothing writable
-outside that folder. The transcripts stay in `/private/tmp/agent-evals/results`.
+outside that folder. When a run ends, for any reason and with `--keep` too, the eval stops every
+program still running in that sandbox, such as a loop the agent left waiting. The transcripts stay in `/private/tmp/agent-evals/results`.
