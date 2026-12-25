@@ -281,6 +281,9 @@ Updates arrive as pull requests:
 - Renovate (`renovate.json`) checks `packages/npm` daily, after a one-day
   release soak, and merges its PRs through Renovate after all checks pass.
   Native platform auto-merge is disabled while the main ruleset is pending.
+- Renovate also opens one lock file maintenance PR a month, which is merged by
+  hand. Between monthly runs it leaves that PR alone, so if another merge
+  conflicts with it, tick the PR's rebase checkbox to refresh it.
 - `.github/workflows/flake-update.yml` runs `scripts/flake-update.sh` daily:
   it moves tag-pinned inputs to upstream's latest stable release once it is a
   day old, refreshes the branch-tracked inputs, opens or refreshes one PR, and
