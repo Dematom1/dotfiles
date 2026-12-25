@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: nix
+    directory: /
+    schedule: {interval: daily, time: "05:23", timezone: Etc/UTC}
+    # Never add nixpkgs-signoff: a rebuilt signer drops off the App key's Keychain access list.
+    allow:
+      - dependency-name: treehouse
+      - dependency-name: hey-cli
+      - dependency-name: dibs
+      - dependency-name: kubernetes-axi
+      - dependency-name: docker-axi
+    # dibs is bumped by hand right after a release; during a cooldown Dependabot would propose the older tag.
+    cooldown: {default-days: 1, exclude: [dibs]}
+    groups:
+      flake-inputs: {patterns: ["*"]}
+    commit-message: {prefix: chore, include: scope}

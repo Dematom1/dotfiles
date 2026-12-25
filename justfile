@@ -147,8 +147,8 @@ _select-profile profile="":
 # FirstMate + Herdr + Pi agent stack. Pi, Herdr, No Mistakes and Claude Code
 # are npm globals + native installers that self-update into ~/.local/bin
 # (managed on PATH by the Home Manager zsh setup). Nix installs the base deps
-# (git/gh/jq/node/curl), Treehouse and every AXI tool: daily auto-merged PRs
-# keep their pins current and `just rebuild` activates them.
+# (git/gh/jq/node/curl), Treehouse and every AXI tool: Dependabot PRs keep their
+# pins current and `just rebuild` activates them.
 # ---------------------------------------------------------------------------
 
 # Update EVERYTHING in one shot - skills + the FirstMate stack.
@@ -338,8 +338,8 @@ update-firstmate:
         exit "$nm_status"
       fi
     fi
-    # Treehouse and the AXI tools are Nix-pinned: daily auto-merged PRs move the
-    # pins and `just rebuild` activates them, so only their hooks refresh here.
+    # Treehouse and the AXI tools are Nix-pinned: Dependabot PRs move the pins
+    # and `just rebuild` activates them, so only their hooks refresh here.
     just _retire-superseded-installs
     npm update -g gnhf
     herdr integration install pi   # refresh Pi integration after a herdr update

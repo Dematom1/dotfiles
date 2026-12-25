@@ -288,20 +288,22 @@ Updates arrive as pull requests:
 - Renovate also opens one lock file maintenance PR a month, which is merged by
   hand. Between monthly runs it leaves that PR alone, so if another merge
   conflicts with it, tick the PR's rebase checkbox to refresh it.
-- `.github/workflows/flake-update.yml` runs `scripts/flake-update.sh` daily:
-  it moves tag-pinned inputs to upstream's latest stable release once it is a
-  day old, refreshes the branch-tracked inputs, opens or refreshes one PR, and
-  enables GitHub auto-merge only when main requires `darwin-build`. A PR that
-  already carries the same update is not pushed or built again. Opening it needs
-  the repository setting "Allow GitHub Actions to create and approve pull
-  requests" (Settings > Actions > General).
+- `.github/dependabot.yml` lets Dependabot check the flake inputs daily and open
+  one grouped PR for the newer versions of treehouse, hey-cli, dibs,
+  kubernetes-axi and docker-axi. A release waits one day before Dependabot
+  proposes it, except dibs, which is bumped by hand right after a release.
+  If treehouse or hey-cli is bumped by hand less than a day before its release,
+  Dependabot proposes the older release instead. The PR title shows that
+  downgrade, and it should not be merged.
+  Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its
+  rebuilt signer would drop off the App key's Keychain access list.
 - `.github/workflows/darwin-build.yml` builds both Macs' systems and runs
   `nix flake check` on `macos-26` (Apple silicon) for every PR. Builds of main
   start from nothing and save every package they built in GitHub's cache
   (`scripts/export-built-paths.py`). Every other build reuses those packages,
   so it builds only what changed. The main
   ruleset requiring its `darwin-build` check is pending in infrastructure
-  Terraform; flake update PRs remain unmerged automatically until it exists.
+  Terraform, so a merge does not yet wait for the build.
 
 Merged updates are not activated automatically: run `just rebuild`. Roll back
 with a revert PR, or locally with `sudo darwin-rebuild --rollback`. Do not use
@@ -571,7 +573,7 @@ launchd agent.
   signer's tests.
 - **Build:** the signer is built from its own `nixpkgs-signoff` input, pinned
   to one nixpkgs commit in [flake.nix](flake.nix). `nix flake update`,
-  Renovate, and `scripts/flake-update.sh` never move it, so routine nixpkgs
+  Renovate, and Dependabot never move it, so routine nixpkgs
   bumps leave the binary, and its Keychain access list entry, unchanged.
 - **Trusted PATH:** the signer's default, `/run/current-system/sw/bin`, then
   `/etc/profiles/per-user/<user>/bin`, then `/usr/bin:/bin`. These are the only
