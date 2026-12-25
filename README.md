@@ -788,8 +788,12 @@ Linux systems, then verifies the selected package sets and the activated
 operator path when safe local evidence is available. It also checks profile
 validation, selective OpenCode links, the kept skill sources, SketchyBar
 state-file safety (on macOS; on Linux it instead asserts the hook stays
-undefined), AXI hook failures and stale shadowing copies, the Neovim fff search mapping, and shell
-regressions.
+undefined), AXI hook failures and stale shadowing copies, the Neovim fff search mapping, the shell
+coding agents get, and shell regressions.
+
+`just eval` replays recurring agent failures through Claude Code and scores the
+instructions, shell, skills, and hooks in this checkout. See
+[evals/agent/README.md](evals/agent/README.md).
 
 ## Key bindings
 
@@ -812,6 +816,8 @@ See [nvim/CHEATSHEET.md](nvim/CHEATSHEET.md) for the authoritative reference.
 - `z <dir>` - Zoxide smart cd
 - `y` - Yazi file manager
 
+Shell aliases are for people. In a coding agent's shell `zsh/init.zsh` removes them.
+
 ## Repository map
 
 ```text
@@ -825,6 +831,7 @@ dotfiles/
 ├── rebuild.sh           # validated profile selection and darwin-rebuild
 ├── justfile             # bootstrap, update, skills, and checks
 ├── tests/               # focused configuration regressions
+├── evals/agent/         # recurring agent failures, replayed through Claude Code
 ├── .agents/             # shared skill source and provenance
 ├── nvim/ zsh/ ghostty/ atuin/ direnv/ git/ yazi/ bat/
 ├── aerospace/ sketchybar/ karabiner/

@@ -158,3 +158,14 @@ alias deploy-dev='deploy dev'
 # --- Misc env ---
 export BAT_THEME=tokyonight_night
 export CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1
+
+# --- Agent shells ---
+# Claude Code reads this profile once, then replays its aliases and options before every
+# command an agent runs. Without a terminal, `ls` as eza prints nothing or hangs, `ls -t` and
+# `cat -A` are refused, and a function named like an alias is a parse error that cancels the
+# whole command. So does one file pattern without a match. Agents get plain programs and
+# bash's handling of patterns and redirects instead. Keep this block last.
+if [[ -n "${CLAUDECODE:-}${AI_AGENT:-}" ]]; then
+  unalias -m '*'
+  setopt no_nomatch no_multios
+fi

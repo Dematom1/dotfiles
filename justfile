@@ -53,6 +53,19 @@ check-skills:
     done
     if [[ $fail -eq 0 ]]; then echo "all skills OK"; else exit 1; fi
 
+# Replay recurring agent failures through Claude Code: just eval [case ...] [--runs 5]
+[positional-arguments]
+eval *args:
+    @python3 evals/agent/run.py run "$@"
+
+# Compare two saved eval scores.
+eval-compare before after:
+    @python3 evals/agent/run.py compare "{{ before }}" "{{ after }}"
+
+# Read one eval run: just eval-show <label>/<case>/<n>
+eval-show run:
+    @python3 evals/agent/run.py show "{{ run }}"
+
 # Reinstall every skill source declared in agent-tooling.json (`just rebuild`
 # installs only missing ones and removes undeclared skills). Then run
 # `just check-skills`.
@@ -168,6 +181,7 @@ check-regressions:
     python3 ./tests/m87-notify.py
     ./tests/ponytail.sh
     ./tests/just-update.sh
+    ./tests/agent-shell.sh
     ./tests/regressions.sh
 
 # Install Ponytail through each agent's native user-scoped package manager.
