@@ -26,10 +26,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: DeterminateSystems/determinate-nix-action@v3
+      # Only main saves the packages it built, and main never restores them. So
+      # no pull request can change what another build reuses, and every merge
+      # still builds from scratch.
+      - name: Restore the packages main built
+        if: github.ref != 'refs/heads/main'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/nix-build-cache
+          key: nix-build-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: nix-build-
+      # trusted=true accepts unsigned packages from this one directory; every
+      # other source still needs a trusted signature.
       - name: Build the personal and work systems
         run: >-
           nix build --print-build-logs --no-link
+          ${{ github.ref != 'refs/heads/main' && '--extra-substituters "file://$HOME/nix-build-cache?trusted=true"' || '' }}
           .#darwinConfigurations.personal.system
           .#darwinConfigurations.work.system
+      - name: Export the packages built here
+        if: github.ref == 'refs/heads/main'
+        run: scripts/export-built-paths.py ~/nix-build-cache
+      - name: Save the packages built here
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/nix-build-cache
+          key: nix-build-${{ github.sha }}
       - name: Run flake checks
         run: nix flake check --print-build-logs

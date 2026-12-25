@@ -181,6 +181,7 @@ check-regressions:
     python3 ./tests/m87-notify.py
     ./tests/ponytail.sh
     ./tests/just-update.sh
+    ./tests/export-built-paths.sh
     ./tests/agent-shell.sh
     ./tests/regressions.sh
 
