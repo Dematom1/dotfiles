@@ -1,0 +1,29 @@
+# Fails a Dependabot pull request that moves treehouse, hey-cli or dibs back to
+# an older release, which Dependabot can propose after a recent manual bump.
+# Grouped titles do not show versions, so this check reads the pins instead.
+# The main ruleset does not require it yet; see scripts/check-pin-downgrade.sh.
+name: pin-downgrade
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pin-downgrade:
+    name: pin-downgrade
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Compare the pins with the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:flake.nix" > "$RUNNER_TEMP/base-flake.nix"
+          scripts/check-pin-downgrade.sh "$RUNNER_TEMP/base-flake.nix" flake.nix

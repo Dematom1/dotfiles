@@ -293,9 +293,13 @@ Updates arrive as pull requests:
   kubernetes-axi and docker-axi. A release waits one day before Dependabot
   proposes it, except dibs, which is bumped by hand right after a release.
   If treehouse or hey-cli is bumped by hand less than a day after its release,
-  Dependabot proposes the older release instead. Grouped PR titles do not show
-  versions, so check each version change in the PR before merging, and do not
-  merge a downgrade.
+  Dependabot proposes the older release instead. Grouped PR titles name only the
+  group, so the versions are in the PR body and file changes.
+  `.github/workflows/pin-downgrade.yml` fails a Dependabot PR that moves
+  treehouse, hey-cli or dibs back to an older release. It does not check
+  kubernetes-axi or docker-axi, which are pinned to branches. It blocks a merge
+  only once the main ruleset requires it, which is pending in infrastructure
+  Terraform, so still check the versions before merging.
   Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its
   rebuilt signer would drop off the App key's Keychain access list.
 - `.github/workflows/darwin-build.yml` builds both Macs' systems and runs

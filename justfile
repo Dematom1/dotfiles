@@ -185,6 +185,7 @@ check-regressions:
     ./tests/export-built-paths.sh
     ./tests/agent-shell.sh
     ./tests/regressions.sh
+    ./tests/pin-downgrade.sh
 
 # Install Ponytail through each agent's native user-scoped package manager.
 # Claude Code is shared by both Mac profiles; the Linux sandbox remains Pi-only
