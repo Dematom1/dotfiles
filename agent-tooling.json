@@ -1,6 +1,9 @@
 {
   "$comment": "Declared agent tooling. `just rebuild` reconciles each tool's own state to exactly this set (scripts/agent-tooling-reconcile.py); see README.md 'Declarative agent tooling'.",
   "claude": {
+    "settings": {
+      "cleanupPeriodDays": 3650
+    },
     "marketplaces": {
       "ponytail": "DietrichGebert/ponytail",
       "pstack-claude": "michael-denyer/pstack-claude"

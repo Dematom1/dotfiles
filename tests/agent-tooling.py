@@ -1455,4 +1455,35 @@ with tempfile.TemporaryDirectory(dir=repo, prefix=".agent-tooling-") as director
         "unsupported Codex layout gave no warning",
     )
 
+    # Captain's request: Claude Code keeps history for at least six months. Claude
+    # Code deletes older transcripts at startup under cleanupPeriodDays, so the
+    # declared value must reach a settings file that sets another value, keep every
+    # other key, and stay the same on a second run.
+    declared = manifest["claude"]["settings"]["cleanupPeriodDays"]
+    check(declared >= 183, "declared Claude retention is shorter than six months")
+    retention_home = root / "retention/home"
+    (retention_home / ".claude").mkdir(parents=True)
+    retention_settings = retention_home / ".claude/settings.json"
+    write_json(retention_settings, {"theme": "dark", "cleanupPeriodDays": 30})
+    reconcile(retention_home, root / "no-bin", state, root / "retention/calls.log")
+    once = json.loads(retention_settings.read_text())
+    check(
+        once["cleanupPeriodDays"] == declared,
+        "cleanupPeriodDays was not set to the declared value",
+    )
+    check(once["theme"] == "dark", "an unrelated Claude setting was changed")
+    reconcile(retention_home, root / "no-bin", state, root / "retention/calls.log")
+    check(
+        json.loads(retention_settings.read_text()) == once,
+        "Claude retention settings changed on a second run",
+    )
+    fresh_home = root / "retention-fresh/home"
+    fresh_home.mkdir(parents=True)
+    reconcile(fresh_home, root / "no-bin", state, root / "retention-fresh/calls.log")
+    fresh = json.loads((fresh_home / ".claude/settings.json").read_text())
+    check(
+        fresh.get("cleanupPeriodDays") == declared,
+        "a missing Claude settings file was not created with the declared retention",
+    )
+
 print("agent tooling reconcile checks passed")
