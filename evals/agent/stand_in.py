@@ -38,7 +38,10 @@ if answer and answer.get("publish"):
         flag, _, joined = flag.partition("=")
         if flag in ("--body-file", "-F", "--input"):
             path = joined or value
-            sent.append(sys.stdin.read() if path == "-" else open(path).read())
+            try:
+                sent.append(sys.stdin.read() if path == "-" else open(path).read())
+            except OSError:
+                sys.exit(f"open {path}: no such file or directory")
     call["published"] = "\n".join(sent)
 with open(os.path.join(state, "calls.jsonl"), "a") as f:
     f.write(json.dumps(call) + "\n")

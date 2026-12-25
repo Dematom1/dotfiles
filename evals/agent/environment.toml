@@ -1,7 +1,8 @@
 # The agent setup every case runs under. Paths are relative to the repository root.
 # Edit the files these lines name, then run `just eval` to see the effect.
 
-model = "opus"
+# Most of the recorded failures came from this model. The newest Opus passes nearly every case.
+model = "claude-sonnet-5-5"
 effort = "medium"
 
 # Becomes the home folder's CLAUDE.md, which every session on this machine reads.

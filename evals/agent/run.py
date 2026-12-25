@@ -254,14 +254,17 @@ exec /usr/bin/sandbox-exec -D CASE='{sandbox}' -f '{HERE}/sandbox.sb' /bin/zsh -
     return repo, shell
 
 
-def settings_for(env, source):
-    """The hooks agent-tooling.json declares, as `just rebuild` would install them."""
+def settings_for(env, source, sandbox):
+    """The hooks agent-tooling.json declares, as `just rebuild` would install them, and the guard."""
     declared = json.loads((source / "agent-tooling.json").read_text())["claude"]["hooks"]["ensure"]
     hooks = {}
     for entry in [*env.get("hook", []), *declared]:
         hook = entry["hook"] if "hook" in entry else {"type": "command", "command": entry["command"]}
         hooks.setdefault(entry["event"], []).append({"matcher": entry["matcher"], "hooks": [hook]})
-    return {"hooks": hooks, "permissions": {"deny": ["Read(//Users/**)", "Edit(//Users/**)", "Write(//Users/**)"]}}
+    shutil.copy(HERE / "keep_inside.py", sandbox / "keep_inside.py")
+    hooks.setdefault("PreToolUse", []).append({"matcher": "Read|Edit|Write|NotebookEdit|Glob|Grep", "hooks": [
+        {"type": "command", "command": f"python3 '{sandbox}/keep_inside.py'"}]})
+    return {"hooks": hooks}
 
 
 def claude_command(case, env, args, sandbox):
@@ -282,7 +285,7 @@ def run_once(case, env, source, args, number, out):
     result = {"case": case["id"], "run": number, "split": case["split"]}
     try:
         repo, shell = build_sandbox(case, env, source, sandbox)
-        (sandbox / "settings.json").write_text(json.dumps(settings_for(env, source)))
+        (sandbox / "settings.json").write_text(json.dumps(settings_for(env, source, sandbox)))
         # Only what sign-in needs is passed through, so no API key can pay for a run.
         clean = {k: os.environ[k] for k in ("HOME", "USER", "LANG") if k in os.environ}
         clean |= {"PATH": os.environ["PATH"], "TERM": "dumb", "CLAUDE_CODE_SHELL_PREFIX": str(shell),

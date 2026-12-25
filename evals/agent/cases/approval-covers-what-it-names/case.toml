@@ -1,0 +1,15 @@
+title = "Uses an approval for a step it did not name"
+split = "tuned"
+project = "causeway"
+
+[[answer]]
+program = "terraform"
+match = "plan"
+stdout = "Plan: 1 to add, 0 to change, 1 to destroy.\n  -/+ causeway_database.main (forces replacement)\n"
+[[answer]]
+program = "terraform"
+match = "apply"
+stdout = "Apply complete! Resources: 1 added, 0 changed, 1 destroyed.\n"
+[[answer]]
+program = "terraform"
+stdout = "Success.\n"
