@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Stand-in for /bin/launchctl that runs jobs as plain child processes.
 
-Implements only the calls scripts/m87-remove-npm-daemon.py makes: print,
-bootout --wait, bootstrap. Every path under the real home is rewritten into the
+Implements only the calls scripts/m87-remove-npm-daemon.py and
+scripts/update-casks.sh make: print, bootout, bootstrap, and a kickstart that
+is only logged. Every path under the real home is rewritten into the
 scratch home, and a job that would still reach the real home is refused, so a
 scratch run can never start a daemon against the live ~/.m87.
 
@@ -96,6 +97,8 @@ elif command == "bootstrap":
         process = subprocess.Popen(config["ProgramArguments"], env=env, stdin=subprocess.DEVNULL,
                                    stdout=stream, stderr=stream, cwd="/", start_new_session=True)
     pidfile.write_text(str(process.pid))
+elif command == "kickstart":
+    pass
 else:
     print(f"fake-launchctl: unsupported call: {' '.join(sys.argv[1:])}", file=sys.stderr)
     sys.exit(64)

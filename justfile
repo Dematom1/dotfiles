@@ -182,6 +182,7 @@ check-regressions:
     python3 ./tests/m87-notify.py
     ./tests/ponytail.sh
     ./tests/just-update.sh
+    ./tests/update-casks.py
     ./tests/export-built-paths.sh
     ./tests/agent-shell.sh
     ./tests/agent-eval.py
@@ -236,6 +237,11 @@ look-uninstall:
 # Not part of rebuild: see scripts/setup-infinitary.sh.
 setup-infinitary:
     bash scripts/setup-infinitary.sh
+
+# Update installed Homebrew casks as a launchd job: just update-casks [--with-infinitary | --status]
+[positional-arguments]
+update-casks *args:
+    @bash scripts/update-casks.sh "$@"
 
 # One-time setup of the FirstMate stack. Re-runnable. Run `gh auth login` after.
 setup-firstmate:
