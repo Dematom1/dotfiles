@@ -88,3 +88,8 @@ remote, and it is deleted afterwards. The agent's commands run in the macOS sand
 (`sandbox.sb`): no network, nothing readable under `/Users`, no keychain, and nothing writable
 outside that folder. When a run ends, for any reason and with `--keep` too, the eval stops every
 program still running in that sandbox, such as a loop the agent left waiting. The transcripts stay in `/private/tmp/agent-evals/results`.
+
+You can end the eval at any time, with Ctrl-C, by closing the terminal or with `kill -9`. A small
+helper that `run.py` starts notices within a moment, stops Claude Code and the programs of every
+unfinished run, and deletes their folders (`--keep` keeps the folders). They stay only when the
+helper, `run.py clean-up`, is force-killed as well. An eval ended early prints and saves no score.

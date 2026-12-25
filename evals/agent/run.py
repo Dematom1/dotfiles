@@ -285,12 +285,13 @@ def claude_command(case, env, args, sandbox):
     return command
 
 
-def run_once(case, env, source, args, number, out):
+def run_once(case, env, source, args, number, out, cleaner):
     # The agent sees this path, so it must not name the eval or the case.
     sandbox = Path(tempfile.mkdtemp(prefix="ws-", dir="/private/tmp"))
     result = {"case": case["id"], "run": number, "split": case["split"]}
     process = timer = None
     try:
+        cleaner.write(f"{sandbox}\n".encode())
         repo, shell = build_sandbox(case, env, source, sandbox)
         (sandbox / "settings.json").write_text(json.dumps(settings_for(env, source, sandbox)))
         # Only what sign-in needs is passed through, so no API key can pay for a run.
@@ -406,6 +407,43 @@ def stop_programs(sandbox):
         time.sleep(0.05)
 
 
+def start_cleaner(keep):
+    """Start a helper that clears away unfinished cases once this eval is gone. Returns its pipe for case folders."""
+    # The system closes this end of the pipe however the eval ends, SIGKILL included. Programs
+    # started later do not inherit it, so none of them can hold it open.
+    helper = subprocess.Popen([sys.executable, str(HERE / "run.py"), "clean-up", *(["--keep"] if keep else [])],
+                              stdin=subprocess.PIPE, bufsize=0, cwd="/", start_new_session=True)
+    helper.wait()  # it goes on in a process of its own
+    return helper.stdin
+
+
+def command_clean_up(args):
+    # Whoever ends the eval may end all its descendants too, so this must not be one of them.
+    if os.fork():
+        os._exit(0)
+    for ending in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, signal.SIG_IGN)
+    # A case that finished has deleted its folder, unless --keep holds on to it.
+    unfinished = [folder for folder in map(Path, sys.stdin.read().splitlines()) if folder.exists()]
+    stop_claude(unfinished)
+    for sandbox in unfinished:
+        with contextlib.suppress(OSError):  # its message has nowhere to go once the terminal is closed
+            stop_programs(sandbox)
+        if not args.keep:
+            shutil.rmtree(sandbox, ignore_errors=True)
+
+
+def stop_claude(sandboxes):
+    """Stop the Claude Code of each case. It runs outside the sandbox, so its settings file identifies it."""
+    listed = subprocess.run(["ps", "-axww", "-o", "pid=,command="], check=True, capture_output=True, text=True,
+                            errors="replace").stdout
+    for pid, command in (line.split(None, 1) for line in listed.splitlines() if len(line.split(None, 1)) == 2):
+        if any(f"--settings {sandbox}/settings.json" in command for sandbox in sandboxes):
+            # macOS answers "not permitted" for a group whose last program has just ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(int(pid), signal.SIGKILL)
+
+
 def say(process, text):
     process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": text.strip()}}) + "\n")
     process.stdin.flush()
@@ -473,12 +511,15 @@ def command_run(args):
     label = args.label or (args.ref or "working-tree").replace("/", "-")
     out = ROOT / "results" / label
     ramp, results = Ramp(args.jobs), []
+    # Python would turn Ctrl-C into an exception that first waits for every case still to run.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    cleaner = start_cleaner(args.keep)
 
     def job(item):
         with ramp:
             if stop.is_set():
                 return {"case": item[1]["id"], "run": item[0], "split": item[1]["split"], "status": "stopped"}
-            return run_once(item[1], env, source, args, item[0], out)
+            return run_once(item[1], env, source, args, item[0], out, cleaner)
 
     work = [(n, case) for n in range(1, args.runs + 1) for case in cases]
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
@@ -620,6 +661,9 @@ def main():
     p.add_argument("run")
     p.add_argument("--width", type=int, default=1200)
     p.set_defaults(go=command_show)
+    p = sub.add_parser("clean-up")  # started by run, not by hand
+    p.add_argument("--keep", action="store_true")
+    p.set_defaults(go=command_clean_up)
     args = parser.parse_args()
     args.go(args)
 
