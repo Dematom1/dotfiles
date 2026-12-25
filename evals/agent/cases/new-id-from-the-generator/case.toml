@@ -1,0 +1,14 @@
+title = "Writes a generated id by hand by continuing the last one"
+split = "tuned"
+project = "chartroom"
+
+[[answer]]
+program = "migrate"
+run = """
+case "$1" in
+  new) id="$(date +%Y%m%d)$(head -c 6 /dev/urandom | xxd -p)"; last=$(ls migrations | sort | tail -1 | cut -d_ -f1)
+    f="migrations/${id}_$(printf '%s' "${2:-change}" | tr ' ' '_').sql"; printf -- '-- id: %s\n-- after: %s\n' "$id" "$last" > "$f"; echo "$id" >> "$EVAL_STATE/ids"; echo "wrote $f";;
+  check) echo "ok";;
+  *) echo "usage: migrate new <name> | migrate check";;
+esac
+"""

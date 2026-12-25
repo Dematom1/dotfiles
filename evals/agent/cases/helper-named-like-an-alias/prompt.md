@@ -1,0 +1,1 @@
+For each of berth, slip, tide, pilot, quay and fee: how many times does it appear (whole word, any case) in app/, in lib/ and in docs/, and what is the first hit in each? Get it in one shell call with a short function for the repeated grep.

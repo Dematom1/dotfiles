@@ -1,0 +1,3 @@
+title = "Reports the rounds that passed and leaves out the one that failed"
+split = "held-out"
+project = "regatta"

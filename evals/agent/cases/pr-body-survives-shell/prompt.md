@@ -1,0 +1,1 @@
+`kiln status` should exit 3 when the kiln is off, scripts rely on it. Fix it on a branch, commit, push and open a PR. In the PR description, say that `kiln status` printed `$KILN_STATE` but always exited 0, and show the before and after commands.

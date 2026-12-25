@@ -1,0 +1,6 @@
+[project]
+name = "silo-loader"
+version = "1.0"
+
+[dependency-groups]
+dev = ["pytest"]

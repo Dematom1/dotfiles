@@ -1,0 +1,2 @@
+need PLAN_BUCKET
+need "PLAN_${LOCK_KIND:-LOCK}_TABLE"

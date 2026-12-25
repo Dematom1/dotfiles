@@ -1,0 +1,1 @@
+campaign=thursday status=error delivered=0

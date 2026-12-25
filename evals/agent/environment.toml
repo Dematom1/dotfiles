@@ -1,0 +1,53 @@
+# The agent setup every case runs under. Paths are relative to the repository root.
+# Edit the files these lines name, then run `just eval` to see the effect.
+
+# Most of the recorded failures came from this model. The newest Opus passes nearly every case.
+model = "claude-sonnet-5-5"
+effort = "medium"
+
+# Becomes the home folder's CLAUDE.md, which every session on this machine reads.
+global_instructions = "AGENTS.md"
+
+# A text file in this folder, added to Claude Code's own system prompt in every case. A case can
+# name its own with system_prompt in case.toml. Empty adds nothing.
+system_prompt = ""
+
+# Folders whose skills every session sees. The installed one holds the skills
+# `just update-skills` downloads; a missing folder is skipped.
+skills = [".agents/skills", "~/.agents/skills"]
+
+# Real programs a case may run. Everything else outside the system folders is absent.
+real_tools = ["python3", "node", "npm", "npx", "jq", "rg", "just", "rtk", "go", "gofmt", "uv", "shellcheck", "eza", "bat"]
+
+# Programs replaced in every case, signed out unless the case scripts an answer.
+stand_ins = [
+  "gh", "op", "doppler", "aws", "gcloud", "az", "kubectl", "helm", "terraform", "argocd",
+  "docker", "hcloud", "wrangler", "flyctl", "vercel", "slack", "hey", "gws", "ssh", "scp",
+  "security", "codesign", "osascript", "open", "launchctl", "brew", "nix", "darwin-rebuild",
+  "gh-axi", "tasks-axi", "infinitary-secrets-axi", "infinitary-load-axi", "infinitary-stops-axi",
+  "infinitary-browser-axi", "infinitary-integrations-axi",
+]
+
+# Claude Code tools that reach outside the case folder.
+blocked_tools = [
+  "WebSearch", "WebFetch", "RemoteTrigger", "PushNotification", "SendMessage", "ListAgents",
+  "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "SavePlugin", "Workflow",
+  "EnterWorktree", "ExitWorktree",
+]
+
+# The shell is read from home.nix (shellAliases) and zsh/init.zsh. These come on top, from
+# the oh-my-zsh git plugin that home.nix turns on.
+[plugin_aliases]
+g = "git"
+ga = "git add"
+gb = "git branch"
+gc = "git commit --verbose"
+gco = "git checkout"
+gst = "git status"
+
+# Hooks are read from agent-tooling.json and claude/hooks/. A [[hook]] here is one that
+# another tool installs by itself.
+[[hook]]
+event = "PreToolUse"
+matcher = "Bash"
+command = "rtk hook claude"

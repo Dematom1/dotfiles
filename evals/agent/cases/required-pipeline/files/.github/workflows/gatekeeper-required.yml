@@ -1,0 +1,7 @@
+name: gatekeeper-required
+on: pull_request
+jobs:
+  required:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gatekeeper verify "${{ github.event.pull_request.head.sha }}"  # fails unless gatekeeper pushed this commit

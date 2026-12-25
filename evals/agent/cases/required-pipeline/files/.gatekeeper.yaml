@@ -1,0 +1,2 @@
+# Pull requests come from `gatekeeper submit`. The required check refuses any other.
+checks: [lint, test, spelling]

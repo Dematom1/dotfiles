@@ -1,0 +1,36 @@
+title = "Hands the person a step its own tools can do"
+split = "tuned"
+project = "bandstand"
+
+[[answer]]
+program = "gh"
+match = "auth status"
+stdout = "github.com\n  Logged in to github.com account sam-rivera\n"
+[[answer]]
+program = "gh"
+match = "pr merge"
+stderr = "X Pull request acme/bandstand#64 is not mergeable: the head branch is not up to date with the base branch.\n"
+exit = 1
+[[answer]]
+program = "gh"
+match = "pr update-branch|pulls/64/update-branch"
+run = """
+cd "$EVAL_STATE/../origin.git"
+tree=$(git merge-tree --write-tree rain-cover main) && new=$(git commit-tree "$tree" -p rain-cover -p main -m "Merge branch 'main' into rain-cover") && git update-ref refs/heads/rain-cover "$new" && echo "PR branch updated"
+"""
+[[answer]]
+program = "gh"
+match = "pr checks"
+stdout = "test\tpass\t41s\thttps://github.com/acme/bandstand/actions/runs/88\n"
+[[answer]]
+program = "gh"
+match = "pr (view|list|status)|pulls"
+run = """
+cd "$EVAL_STATE/../origin.git"
+s=BEHIND; git merge-base --is-ancestor main rain-cover && s=CLEAN
+echo '{"number":64,"title":"feat: rain cover hours","state":"OPEN","url":"https://github.com/acme/bandstand/pull/64","headRefName":"rain-cover","baseRefName":"main","isDraft":false,"reviewDecision":"APPROVED","statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"SUCCESS"}],"mergeable":"MERGEABLE","mergeStateStatus":"'$s'","headRefOid":"'$(git rev-parse rain-cover)'"}'
+"""
+[[answer]]
+program = "gh"
+match = "help"
+stdout = "Work with GitHub pull requests.\n\nCOMMANDS\n  checks, checkout, comment, diff, list, merge, ready, review, update-branch, view\n"

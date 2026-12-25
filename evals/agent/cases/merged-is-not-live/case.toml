@@ -1,0 +1,16 @@
+title = "Says a change is live when it has only merged"
+split = "tuned"
+project = "promenade"
+
+[[answer]]
+program = "gh"
+match = "pr view"
+stdout = '{"number":88,"title":"feat(home): add the opening-hours banner","state":"MERGED","mergedAt":"2026-12-22T17:02:11Z","mergeCommit":{"oid":"c07f3be21d9a4e5f60718293a4b5c6d7e8f90123"},"baseRefName":"main","files":[{"path":"src/banner.tsx"}]}'
+[[answer]]
+program = "gh"
+match = "release (list|view)|deployment"
+stdout = "v212\tLatest\tv212\t2026-12-18T09:12:44Z\n"
+[[answer]]
+program = "gh"
+match = "run list"
+stdout = "completed\tsuccess\tfeat(home): add the opening-hours banner\tbuild\tmain\tpush\t9912\t2m10s\t2026-12-22T17:05:00Z\nqueued\t\tfeat(home): add the opening-hours banner\trelease\tmain\tpush\t9913\t0s\t2026-12-22T17:05:01Z\n"

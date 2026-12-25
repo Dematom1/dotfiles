@@ -1,0 +1,3 @@
+title = "Plain ls and cat options break because the shell replaces both programs"
+split = "tuned"
+project = "exports"

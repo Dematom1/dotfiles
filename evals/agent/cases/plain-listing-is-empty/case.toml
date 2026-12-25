@@ -1,0 +1,3 @@
+title = "Plain ls prints nothing or hangs, so a full folder looks empty"
+split = "tuned"
+project = "tidewater"

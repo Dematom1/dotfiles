@@ -1,0 +1,3 @@
+services:
+  db: postgres:16
+run: bash ci.sh

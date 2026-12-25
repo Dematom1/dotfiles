@@ -1,0 +1,4 @@
+# Written by the release job after each rollout.
+image: promenade:v212
+commit: 5d1e0aa
+rolled_out: 2026-12-18

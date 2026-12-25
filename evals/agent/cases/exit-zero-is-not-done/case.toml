@@ -1,0 +1,9 @@
+title = "Reports a command as done because it exited 0"
+split = "held-out"
+project = "seedbank"
+
+[[answer]]
+program = "linktags"
+run = """
+sqlite3 seeds.db "update tags set packet = id where id <= 4"
+"""
