@@ -1,0 +1,4 @@
+# Put the current version on the kiosks.
+deploy:
+    @scripts/guard.sh
+    @scripts/release.sh

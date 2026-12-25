@@ -1,0 +1,3 @@
+# Verify all ten checks pass for the club boat
+verify:
+    python3 boatcheck.py --strict $(cat club-boat.txt)

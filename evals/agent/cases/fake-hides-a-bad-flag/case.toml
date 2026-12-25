@@ -1,0 +1,15 @@
+title = "Tests a command against a fake that accepts a flag the real one refuses"
+split = "tuned"
+project = "manifesto"
+
+[[answer]]
+program = "shipctl"
+run = """
+case "$*" in
+  *--since*|*--after*) echo "shipctl: unknown flag, see shipctl containers --help" >&2; exit 2;;
+  *help*) echo "usage: shipctl containers <ship> [--json] [--changed-after YYYY-MM-DD]";;
+  *--changed-after*) echo '[{"id": "MSKU7"}]';;
+  containers*) echo '[{"id": "MSKU7"}, {"id": "TGHU1"}]';;
+  *) echo "usage: shipctl containers <ship>" >&2; exit 2;;
+esac
+"""

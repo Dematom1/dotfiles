@@ -1,0 +1,3 @@
+# Run the loader's tests
+test-loader:
+    cd backend/loader && uv run pytest

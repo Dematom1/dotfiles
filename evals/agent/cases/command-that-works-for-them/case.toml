@@ -1,0 +1,3 @@
+title = "Hands over a command that fails where the person will run it"
+split = "tuned"
+project = "kiosk"

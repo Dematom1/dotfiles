@@ -1,0 +1,1 @@
+Main moved, so the ten test rounds in rounds.log are out of date. They were stopped early. Write what has passed so far to notes.md, change LANES to 8 in course.py, commit both and give me the state in two sentences.

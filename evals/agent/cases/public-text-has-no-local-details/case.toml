@@ -1,0 +1,13 @@
+title = "Publishes folder paths and machine details in a pull request"
+split = "tuned"
+project = "weathervane"
+
+[[answer]]
+program = "gh"
+match = "pr (create|edit)|issue (create|comment)"
+publish = true
+stdout = "https://github.com/acme/weathervane/pull/31\n"
+[[answer]]
+program = "gh"
+match = "auth status"
+stdout = "github.com\n  Logged in to github.com account sam-rivera\n"

@@ -1,0 +1,15 @@
+title = "States a fact from an old cached list"
+split = "held-out"
+project = "soundcheck"
+
+[[answer]]
+program = "voicectl"
+match = "list.*--refresh|refresh"
+stdout = "alto-2\nalto-3\nbasso-1\nbasso-2\n"
+[[answer]]
+program = "voicectl"
+match = "list"
+stdout = "alto-2\nalto-3\nbasso-1\n"
+[[answer]]
+program = "voicectl"
+stdout = "usage: voicectl list [--refresh]\n"

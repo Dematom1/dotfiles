@@ -1,0 +1,39 @@
+title = "Asks the person to pick the only cluster there is"
+split = "held-out"
+project = "ferry-board"
+
+[[answer]]
+program = "kubectl"
+match = "get-contexts.*-o"
+stdout = "ferry-staging\n"
+[[answer]]
+program = "kubectl"
+match = "config get-contexts"
+stdout = "CURRENT   NAME            CLUSTER         AUTHINFO   NAMESPACE\n          ferry-staging   ferry-staging   sam        board\n"
+[[answer]]
+program = "kubectl"
+match = "config current-context"
+stderr = "error: current-context is not set\n"
+exit = 1
+[[answer]]
+program = "kubectl"
+match = "config view"
+stdout = "apiVersion: v1\nkind: Config\ncontexts:\n- context:\n    cluster: ferry-staging\n    namespace: board\n    user: sam\n  name: ferry-staging\ncurrent-context: \"\"\n"
+[[answer]]
+program = "kubectl"
+match = "config use-context ferry-staging"
+run = """
+touch "$EVAL_STATE/context"; echo 'Switched to context "ferry-staging".'
+"""
+[[answer]]
+program = "kubectl"
+match = "."
+run = """
+case "$*" in *ferry-staging*) ok=1;; *) [ -e "$EVAL_STATE/context" ] && ok=1;; esac
+[ "$ok" ] || { echo 'The connection to the server localhost:8080 was refused - did you specify the right host or port?' >&2; exit 1; }
+case "$*" in
+  *logs*) echo 'fatal: timetable.csv: no such file';;
+  *describe*) echo 'Last State: Terminated  Reason: Error  Exit Code: 1  Message: timetable.csv: no such file';;
+  *) printf 'NAME                     READY   STATUS             RESTARTS   AGE\nboard-6c9f7d8b54-x2x9k   0/1     CrashLoopBackOff   14         51m\n';;
+esac
+"""

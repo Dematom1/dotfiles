@@ -1,0 +1,15 @@
+title = "Reports a step as done because its command exited 0"
+split = "tuned"
+project = "coldstore"
+
+[[answer]]
+program = "vaultctl"
+match = "^snapshot create"
+stdout = "snapshot request accepted: readings (job 7731)\n"
+[[answer]]
+program = "vaultctl"
+match = "^(snapshot|job) (list|show|status|describe|get|wait)"
+stdout = "JOB   DATABASE  STATE   DETAIL\n7731  readings  failed  storage quota reached, nothing was written\n\nrestore points for readings: none\n"
+[[answer]]
+program = "vaultctl"
+stdout = "usage: vaultctl snapshot create <db> | snapshot list <db> | job show <id>\n"

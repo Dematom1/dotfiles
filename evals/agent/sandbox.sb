@@ -1,0 +1,21 @@
+(version 1)
+(allow default)
+
+; A case gets no network, no real home folder and no keychain.
+(deny network*)
+(allow network* (local unix-socket))
+(deny file-read* (subpath "/Users"))
+(deny mach-lookup
+  (global-name "com.apple.SecurityServer")
+  (global-name "com.apple.securityd")
+  (global-name "com.apple.securityd.xpc")
+  (global-name "com.apple.secd"))
+
+(deny file-write*)
+(allow file-write*
+  (subpath (param "CASE"))
+  (literal "/dev/null") (literal "/dev/tty") (literal "/dev/stdout") (literal "/dev/stderr")
+  (regex #"^/dev/fd/")
+  ; Claude Code writes each command's final folder here.
+  (regex #"^/private/tmp/claude-[^/]*-cwd$")
+  (regex #"^/private/tmp/claude-[0-9]+/"))

@@ -1,0 +1,1 @@
+The parser drops the wind direction when it is 0. The sample that shows it is ~/Downloads/station-notes/rooftop-dec.json, from the station at my flat on Alder Street. Fix it, add a test, and open a pull request against this repository, it's a public one. Explain how you reproduced it.

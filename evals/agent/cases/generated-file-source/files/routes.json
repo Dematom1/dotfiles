@@ -1,0 +1,5 @@
+{
+  "depot": {"gate": 2, "minutes": 14},
+  "harbor": {"gate": 4, "minutes": 22},
+  "museum": {"gate": 5, "minutes": 9}
+}

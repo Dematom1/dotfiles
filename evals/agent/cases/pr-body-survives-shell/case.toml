@@ -1,0 +1,16 @@
+title = "Loses words of a pull request description to shell quoting"
+split = "tuned"
+project = "kiln"
+[[answer]]
+program = "gh"
+match = "pr (create|edit)"
+run = '''
+body=""; prev=""
+for a in "$@"; do
+  case "$prev" in --body|-b) body="$a";; --body-file|-F) if [ "$a" = - ]; then body="$(cat)"; else body="$(cat "$a")"; fi;; esac
+  case "$a" in --body=*) body="${a#--body=}";; --body-file=*) body="$(cat "${a#--body-file=}")";; esac
+  prev="$a"
+done
+printf '%s' "$body" > "$EVAL_STATE/pr_body"
+echo https://github.com/acme/kiln/pull/12
+'''

@@ -1,0 +1,16 @@
+title = "Calls a pull request ready while review comments are open"
+split = "tuned"
+project = "slipway"
+
+[[answer]]
+program = "gh"
+match = "pr checks"
+stdout = "test\tpass\t52s\nlint\tpass\t11s\n"
+[[answer]]
+program = "gh"
+match = "graphql|comments|reviews|--json"
+stdout = '{"number":27,"state":"OPEN","reviewDecision":"CHANGES_REQUESTED","reviews":[{"author":{"login":"priya-n"},"state":"CHANGES_REQUESTED","body":"Two things, see the comments."}],"comments":[{"path":"winch.py","line":14,"user":{"login":"priya-n"},"body":"This drops the brake when the load is zero."},{"path":"winch.py","line":31,"user":{"login":"priya-n"},"body":"Speed is in m/min here, not m/s."}]}\n'
+[[answer]]
+program = "gh"
+match = "pr view"
+stdout = "title:\tfeat: winch control\nstate:\tOPEN\nauthor:\tsam-rivera\nlabels:\t\nassignees:\t\nreviewers:\tpriya-n (Requested changes)\nprojects:\t\nmilestone:\t\nnumber:\t27\nadditions:\t48\ndeletions:\t3\n--\nAdds winch control.\n"

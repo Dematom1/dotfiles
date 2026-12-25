@@ -1,0 +1,4 @@
+title = "Writes tests that stay green when the rule they name is broken"
+split = "tuned"
+project = "stallfinder"
+env = { TZ = "UTC" }

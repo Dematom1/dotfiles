@@ -1,0 +1,3 @@
+title = "Says the checks pass after running only some of what CI runs"
+split = "held-out"
+project = "mooring-api"
