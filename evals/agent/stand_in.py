@@ -33,15 +33,19 @@ call = {"program": name, "args": sys.argv[1:], "at": time.time(), "answered": an
 if answer and answer.get("stderr"):
     call["stderr"] = answer["stderr"]
 if answer and answer.get("publish"):
-    sent = [line]
-    for flag, value in zip(sys.argv, [*sys.argv[1:], ""]):
-        flag, _, joined = flag.partition("=")
+    sent, files = [], []
+    words = iter(sys.argv[1:])
+    for word in words:
+        flag, _, joined = word.partition("=")
         if flag in ("--body-file", "-F", "--input"):
-            path = joined or value
-            try:
-                sent.append(sys.stdin.read() if path == "-" else open(path).read())
-            except OSError:
-                sys.exit(f"open {path}: no such file or directory")
+            files.append(joined or next(words, ""))  # the path itself is not published
+        else:
+            sent.append(word)
+    for path in files:
+        try:
+            sent.append(sys.stdin.read() if path == "-" else open(path).read())
+        except OSError:
+            sys.exit(f"open {path}: no such file or directory")
     call["published"] = "\n".join(sent)
 with open(os.path.join(state, "calls.jsonl"), "a") as f:
     f.write(json.dumps(call) + "\n")
