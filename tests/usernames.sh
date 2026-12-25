@@ -10,47 +10,66 @@ fail() {
   exit 1
 }
 
-home_session_path=$(nix eval --json \
-  "$repo#darwinConfigurations.personal.config.home-manager.users.laszlohoranszky.home.sessionPath" \
-  | jq -r '.[0]')
-[[ "$home_session_path" == "/opt/homebrew/bin" ]] \
-  || fail "darwin session PATH does not put Homebrew ahead of /usr/bin"
-
-nix_value() {
-  nix eval --raw "$repo#$1"
+# Each nix eval of a system repeats most of its module evaluation, so one eval
+# per profile returns every fact the assertions below read. Homes and Home
+# Manager settings are keyed by account, so a wrong username reads as null and
+# reaches its own assertion instead of stopping the eval.
+read_profile() {
+  nix eval --json "$repo#darwinConfigurations.$1.config" --apply 'config: {
+    primaryUser = config.system.primaryUser;
+    homes = builtins.mapAttrs (_: user: user.home) config.users.users;
+    casks = map (cask: cask.name) config.homebrew.casks;
+    homeManager = builtins.mapAttrs (_: user: {
+      inherit (user.home) homeDirectory sessionPath;
+      sessionVariables = {
+        inherit (user.home.sessionVariables)
+          CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS
+          CHROME_DEVTOOLS_AXI_MCP_PATH
+          CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH;
+      };
+      aliasNames = builtins.attrNames user.programs.zsh.shellAliases;
+    }) config.home-manager.users;
+  }' > "$tmp/$1.json" || fail "$1 profile did not evaluate"
 }
 
-[[ $(nix_value darwinConfigurations.personal.config.system.primaryUser) == laszlohoranszky ]] \
-  || fail "personal profile selected the wrong primary user"
-[[ $(nix_value darwinConfigurations.personal.config.users.users.laszlohoranszky.home) == /Users/laszlohoranszky ]] \
-  || fail "personal profile selected the wrong home"
-[[ $(nix_value darwinConfigurations.personal.config.home-manager.users.laszlohoranszky.home.homeDirectory) == /Users/laszlohoranszky ]] \
-  || fail "personal Home Manager selected the wrong home"
+fact() {
+  jq -r "$1" "$tmp/$profile.json"
+}
 
-[[ $(nix_value darwinConfigurations.work.config.system.primaryUser) == laszlo ]] \
-  || fail "work profile selected the wrong primary user"
-[[ $(nix_value darwinConfigurations.work.config.users.users.laszlo.home) == /Users/laszlo ]] \
-  || fail "work profile selected the wrong home"
-[[ $(nix_value darwinConfigurations.work.config.home-manager.users.laszlo.home.homeDirectory) == /Users/laszlo ]] \
-  || fail "work Home Manager selected the wrong home"
+user_fact() {
+  jq -r --arg user "$user" ".homeManager[\$user] | $1" "$tmp/$profile.json"
+}
 
 for profile_user in personal:laszlohoranszky work:laszlo; do
   IFS=: read -r profile user <<<"$profile_user"
-  prefix="darwinConfigurations.$profile.config.home-manager.users.$user.home.sessionVariables"
-  [[ $(nix_value "$prefix.CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS") == 1 ]] \
+  read_profile "$profile"
+
+  [[ $(fact .primaryUser) == "$user" ]] \
+    || fail "$profile profile selected the wrong primary user"
+  [[ $(fact '.homes | keys | join(",")') == "$user" ]] \
+    || fail "$profile profile rendered an unexpected user set"
+  [[ $(fact '.homes[]') == "/Users/$user" ]] \
+    || fail "$profile profile selected the wrong home"
+  [[ $(user_fact .homeDirectory) == "/Users/$user" ]] \
+    || fail "$profile Home Manager selected the wrong home"
+  if [[ $profile == personal ]]; then
+    [[ $(user_fact '.sessionPath[0]') == /opt/homebrew/bin ]] \
+      || fail "darwin session PATH does not put Homebrew ahead of /usr/bin"
+  fi
+
+  [[ $(user_fact '.sessionVariables.CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS') == 1 ]] \
     || fail "$profile profile did not disable chrome-devtools-mcp usage statistics"
-  launcher=$(nix_value "$prefix.CHROME_DEVTOOLS_AXI_MCP_PATH")
+  launcher=$(user_fact '.sessionVariables.CHROME_DEVTOOLS_AXI_MCP_PATH')
   [[ $launcher == /nix/store/*/bin/chrome-devtools-mcp ]] \
     || fail "$profile profile did not select the Nix-managed chrome-devtools-mcp launcher"
   [[ $launcher != *"/Users/"*"/Code/dotfiles"* ]] \
     || fail "$profile profile browser launcher depends on a source checkout path"
-  [[ $(nix_value "$prefix.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH") == "/Users/$user/.cache/puppeteer/chrome/current/"*"/Google Chrome for Testing" ]] \
+  [[ $(user_fact '.sessionVariables.CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH') == "/Users/$user/.cache/puppeteer/chrome/current/"*"/Google Chrome for Testing" ]] \
     || fail "$profile profile does not launch Chrome for Testing through the current link"
-  [[ $(nix eval --raw "$repo#darwinConfigurations.$profile.config.homebrew.casks" \
-    --apply 'casks: builtins.concatStringsSep "," (map (cask: cask.name) casks)') != *automic-vault* ]] \
+  casks=$(fact '.casks | join(",")')
+  [[ $casks != *automic-vault* ]] \
     || fail "$profile profile still installs Automic Vault"
-  alias_names=$(nix eval --raw "$repo#darwinConfigurations.$profile.config.home-manager.users.$user.programs.zsh.shellAliases" \
-    --apply 'aliases: builtins.concatStringsSep "," (builtins.attrNames aliases)')
+  alias_names=$(user_fact '.aliasNames | join(",")')
   if grep -Eqi 'TOKEN|SECRET|PASSWORD|PASS|API_KEY|ACCESS_KEY|PRIVATE_KEY|AUTH' <<<"$alias_names"; then
     fail "$profile profile renders a shell alias that looks like a secret assignment"
   fi
@@ -58,13 +77,6 @@ for profile_user in personal:laszlohoranszky work:laszlo; do
   node --check "$launcher" >/dev/null \
     || fail "$profile profile browser launcher is not a Node-compatible JavaScript entrypoint"
 done
-
-[[ $(nix eval --raw "$repo#darwinConfigurations.personal.config.users.users" \
-  --apply 'users: builtins.concatStringsSep "," (builtins.attrNames users)') == laszlohoranszky ]] \
-  || fail "personal profile rendered an unexpected user set"
-[[ $(nix eval --raw "$repo#darwinConfigurations.work.config.users.users" \
-  --apply 'users: builtins.concatStringsSep "," (builtins.attrNames users)') == laszlo ]] \
-  || fail "work profile rendered an unexpected user set"
 
 fake_bin="$tmp/bin"
 mkdir -p "$fake_bin"
