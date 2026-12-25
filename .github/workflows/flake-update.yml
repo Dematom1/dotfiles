@@ -1,7 +1,12 @@
 # Daily: move the self-updated flake inputs (scripts/flake-update.sh) forward,
 # open or refresh one PR, and enable GitHub auto-merge. The main ruleset makes
 # that merge wait for the required `darwin-build` check. Renovate does the same
-# for packages/npm (renovate.json). Activation stays an attended `just rebuild`.
+# for packages/npm (renovate.json); its nix manager cannot move release tags.
+# Activation stays an attended `just rebuild`.
+#
+# Opening the PR needs the repository setting "Allow GitHub Actions to create and
+# approve pull requests" (Settings > Actions > General). The permissions below
+# cannot grant it, and without it `gh pr create` fails after the branch push.
 name: flake-update
 
 on:
@@ -35,24 +40,36 @@ jobs:
             echo "Flake inputs are current."
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$BRANCH"
-          git commit -am "chore(deps): update flake inputs"
-          git push --force origin "$BRANCH"
 
-          {
-            echo "Daily flake input update from \`scripts/flake-update.sh\`:"
-            echo
-            cat "$RUNNER_TEMP/changes.md"
-            echo
-            echo "Auto-merges once \`darwin-build\` passes. Activate with \`just rebuild\`."
-          } > "$RUNNER_TEMP/body.md"
-          if pr=$(gh pr view "$BRANCH" --json number,state --jq 'select(.state == "OPEN") | .number') && [[ -n "$pr" ]]; then
-            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+          pr=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | .number')
+          # The PR can wait days for a person; pushing the same update again
+          # would only repeat its macOS build.
+          if [[ -n "$pr" ]] && git fetch --depth=1 origin "$BRANCH" \
+            && git diff --quiet FETCH_HEAD -- flake.nix flake.lock; then
+            echo "Pull request #$pr already carries this update."
+            head=$(git rev-parse FETCH_HEAD)
           else
-            gh pr create --base main --head "$BRANCH" \
-              --title "chore(deps): update flake inputs" --body-file "$RUNNER_TEMP/body.md"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -c "$BRANCH"
+            git commit -am "chore(deps): update flake inputs"
+            git push --force origin "$BRANCH"
+            head=$(git rev-parse HEAD)
+
+            {
+              echo "Daily flake input update from \`scripts/flake-update.sh\`:"
+              echo
+              cat "$RUNNER_TEMP/changes.md"
+              echo
+              echo "Auto-merges once \`darwin-build\` passes. Activate with \`just rebuild\`."
+            } > "$RUNNER_TEMP/body.md"
+            if [[ -n "$pr" ]]; then
+              gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh pr create --base main --head "$BRANCH" \
+                --title "chore(deps): update flake inputs" --body-file "$RUNNER_TEMP/body.md"
+            fi
           fi
 
           # Without a ruleset requiring darwin-build, auto-merge could land an
@@ -64,4 +81,12 @@ jobs:
           else
             echo "::warning::main does not require darwin-build; auto-merge not enabled"
           fi
-          gh workflow run darwin-build.yml --ref "$BRANCH"
+
+          # An earlier run can stop between its push and this dispatch, so look
+          # for the build instead of assuming it. Only dispatched runs count:
+          # GitHub holds the PR's own run for approval.
+          builds=$(gh run list --workflow darwin-build.yml --event workflow_dispatch \
+            --commit "$head" --json databaseId --jq length)
+          if [[ "$builds" == 0 ]]; then
+            gh workflow run darwin-build.yml --ref "$BRANCH"
+          fi
