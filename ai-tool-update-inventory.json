@@ -158,7 +158,7 @@
       "github_repo": "kunchenguid/m87",
       "release_source": "https://github.com/kunchenguid/m87/releases",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -183,7 +183,7 @@
       "release_adapter": "github",
       "release_source": "https://github.com/kunchenguid/treehouse/releases",
       "risk": "R3",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "github_repo": "kunchenguid/treehouse"
     },
@@ -198,7 +198,7 @@
       "github_repo": "kunchenguid/gh-axi",
       "release_source": "https://github.com/kunchenguid/gh-axi/releases",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -212,7 +212,7 @@
       "github_repo": "kunchenguid/lavish-axi",
       "release_source": "https://github.com/kunchenguid/lavish-axi/releases",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -226,7 +226,7 @@
       "github_repo": "kunchenguid/quota-axi",
       "release_source": "https://github.com/kunchenguid/quota-axi/releases",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -240,7 +240,7 @@
       "github_repo": "kunchenguid/chrome-devtools-axi",
       "release_source": "https://github.com/kunchenguid/chrome-devtools-axi/releases",
       "risk": "R3",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -253,7 +253,7 @@
       "github_repo": "kunchenguid/tasks-axi",
       "release_source": "https://github.com/kunchenguid/tasks-axi/releases",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally."
     },
     {
@@ -265,7 +265,7 @@
       "package_name": "@nikolauska/linear-axi",
       "release_source": "https://www.npmjs.com/package/@nikolauska/linear-axi",
       "risk": "R3",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "github_repo": "nikolauska/linear-axi"
     },
@@ -324,7 +324,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/pg-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "pg-axi"
     },
@@ -336,7 +336,7 @@
       "release_adapter": "unknown",
       "release_source": "https://github.com/thatdudealso/docker-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "github_repo": "thatdudealso/docker-axi"
     },
@@ -348,7 +348,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/npm-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "npm-axi"
     },
@@ -360,7 +360,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/pypi-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "pypi-axi"
     },
@@ -372,7 +372,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/homebrew-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "homebrew-axi"
     },
@@ -384,7 +384,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/slack-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "slack-axi"
     },
@@ -396,7 +396,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/aws-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "aws-axi"
     },
@@ -408,7 +408,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/gws-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "gws-axi"
     },
@@ -420,7 +420,7 @@
       "release_adapter": "npm",
       "release_source": "https://www.npmjs.com/package/notion-axi",
       "risk": "R2",
-      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it and auto-merges only after the darwin build passes.",
+      "risk_reason": "Pinned in flake.lock or packages/npm; a daily PR updates it. Renovate merges packages/npm updates once checks pass; a flake.lock update waits for a person.",
       "rollback_note": "Revert the update PR, or `sudo darwin-rebuild --rollback` locally.",
       "package_name": "notion-axi"
     }

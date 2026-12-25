@@ -1,14 +1,13 @@
-# Builds both Macs' nix-darwin systems on Apple silicon. The main ruleset
-# requires the `darwin-build` check, so GitHub auto-merge lands an update PR
-# only when it builds. Keep the job name stable: the ruleset references it.
+# Builds both Macs' nix-darwin systems on Apple silicon for every PR and for
+# main. The main ruleset that will require the `darwin-build` check is pending
+# in infrastructure Terraform. Keep the job name stable: that ruleset names it.
 name: darwin-build
 
 on:
   pull_request:
   push:
     branches: [main]
-  # flake-update.yml dispatches this for its PR, because pushes made with
-  # GITHUB_TOKEN do not trigger pull_request runs.
+  # Run by hand on a branch, such as to measure its build.
   workflow_dispatch:
 
 permissions:
