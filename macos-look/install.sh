@@ -56,6 +56,15 @@ codesign --force --sign - "$SAVER"
 # wallpaper store, whose entry for a third-party saver is not documented and is reset to the default when it
 # does not decode. So the saver is installed and the user picks it once in System Settings.
 osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$STILL\""
+# That reaches only the Space in front on each display, so copy the entry macOS wrote for it to every other Space.
+# The agent writes that entry a moment later and must not be stopped before it has.
+SPREAD=(python3 ./wallpaper-spaces.py set "$WALLPAPER_STORE" "$STILL")
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 1
+  if "${SPREAD[@]}" /dev/null 2>/dev/null; then break; fi
+done
+SPREAD_ERROR=
+if ! SAID=$(replace_wallpaper_store "${SPREAD[@]}" 2>&1); then SPREAD_ERROR=${SAID:-could not write the wallpaper store}; fi
 # Older macOS reads the saver from this key.
 defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
 
@@ -76,11 +85,22 @@ P
 launchctl bootstrap "gui/$UIDN" "$AGENT_PLIST"
 
 # Read back what macOS holds, so a silent miss is reported.
-sleep 3
 ok=1
-# Captured first: under pipefail, grep -q closing the pipe early would fail the pipeline.
-AFTER=$(settings_dump)
-grep -q "$STILL" <<<"$AFTER" || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
+[ -z "$SPREAD_ERROR" ] || { echo "WARNING: the still was not copied to every Space: $SPREAD_ERROR" >&2; ok=0; }
+# The restarted WallpaperAgent answers only once it has read the store. Checked after that, the store shows what
+# macOS kept, because an entry it cannot read is reset.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 2
+  FRONT=$(read_wallpaper) || true
+  if [ "$(sort -u <<<"$FRONT")" = "$STILL" ]; then break; fi
+done
+sleep 3
+[ "$(sort -u <<<"$FRONT")" = "$STILL" ] || { echo "WARNING: desktop picture is not the Gate Room still" >&2; ok=0; }
+if ! MISSED=$(python3 ./wallpaper-spaces.py check "$WALLPAPER_STORE" "$STILL" 2>&1); then
+  echo "WARNING: these places do not have the Gate Room still:" >&2
+  echo "  ${MISSED//$'\n'/$'\n'  }" >&2
+  ok=0
+fi
 [ -f "$SAVER/Contents/Resources/timing.json" ] || { echo "WARNING: saver has no timing.json" >&2; ok=0; }
 launchctl print "gui/$UIDN/$AGENT_LABEL" >/dev/null 2>&1 || { echo "WARNING: desktop agent is not loaded" >&2; ok=0; }
 
