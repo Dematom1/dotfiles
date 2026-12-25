@@ -279,7 +279,10 @@ branch through `flake.lock`.
 Updates arrive as pull requests:
 
 - Renovate (`renovate.json`) checks `packages/npm` daily, after a one-day
-  release soak, and merges its PRs through Renovate after all checks pass.
+  release soak, groups the updates into one PR (major versions get their own),
+  and merges it through Renovate after all checks pass. One broken update holds
+  back the whole group: to let the others through, add a later `packageRules`
+  entry that sets `groupName` to `null` for that package.
   Native platform auto-merge is disabled while the main ruleset is pending.
 - Renovate also opens one lock file maintenance PR a month, which is merged by
   hand. Between monthly runs it leaves that PR alone, so if another merge
