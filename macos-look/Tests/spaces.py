@@ -5,6 +5,7 @@ store-one-space.plist is the store macOS 26 kept after System Events set the sti
 two desktop Spaces. In store-linked.plist the desktop and the saver share one choice on
 every other Space.
 """
+import os
 import plistlib
 import subprocess
 import sys
@@ -66,6 +67,54 @@ class SpacesTest(unittest.TestCase):
         for path, choice in shared.items():
             self.assertEqual(picture(entries(after, "Desktop")[path]), STILL_URL)
             self.assertEqual(entries(after, "Idle")[path], choice)
+
+
+class StoreSwapTest(unittest.TestCase):
+    """Intent: swapping the store loses no newer choice and never leaves the wallpaper service suspended."""
+
+    def swap(self, writer):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            store = home / "Library/Application Support/com.apple.wallpaper/Store/Index.plist"
+            store.parent.mkdir(parents=True)
+            store.write_text("old")
+            # Stands in for the real service, which a test must not stop; it only notes the signals in order.
+            (home / "killall").write_text('#!/bin/sh\necho "$1" >> "$HOME/signals"\n')
+            (home / "killall").chmod(0o755)
+            script = f'source "{HERE.parent}/common.sh"; replace_wallpaper_store sh -c \'{writer}\' writer'
+            env = {**os.environ, "HOME": d, "PATH": f"{d}:{os.environ['PATH']}"}
+            done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            left = [p.name for p in store.parent.iterdir()]
+            return done.returncode, store.read_text(), (home / "signals").read_text().split(), left
+
+    def test_the_new_store_is_made_while_the_service_is_suspended(self):
+        code, store, signals, _ = self.swap('cat "$HOME/signals" > "$1"')
+        self.assertEqual((code, store.split(), signals), (0, ["-STOP"], ["-STOP", "-KILL"]))
+
+    def test_an_interrupted_swap_restarts_the_service_and_keeps_the_store(self):
+        code, store, signals, left = self.swap('echo new > "$1"; kill -TERM $PPID')
+        self.assertEqual((code, store, signals, left), (143, "old", ["-STOP", "-KILL"], ["Index.plist"]))
+
+
+class UndoComparisonTest(unittest.TestCase):
+    """Intent: undo confirms the earlier settings however macOS words an unset one, and never hides a real change."""
+
+    def alike(self, text):
+        script = f'source "{HERE.parent}/common.sh"; unset_alike'
+        return subprocess.run(["bash", "-c", script], input=text, capture_output=True, text=True).stdout
+
+    def test_every_recorded_wording_of_an_unset_key_is_the_same(self):
+        for said in (
+            "Error: Domain 'com.apple.screensaver' not found. ",
+            "Error: Could not find key 'showClock' in domain 'com.apple.screensaver'. ",
+            "2026-12-24 23:06:52.786 defaults[4311:17346]  The domain/default pair of"
+            " (com.apple.screensaver, showClock) does not exist ",
+        ):
+            self.assertEqual(self.alike(f"showClock: {said}\n"), "showClock: unset\n")
+
+    def test_a_picture_path_with_the_same_words_is_kept(self):
+        path = "/Users/runner/Pictures/status: first does not exist\n"
+        self.assertEqual(self.alike(path), path)
 
 
 if __name__ == "__main__":

@@ -57,16 +57,14 @@ codesign --force --sign - "$SAVER"
 # does not decode. So the saver is installed and the user picks it once in System Settings.
 osascript -e "tell application \"System Events\" to tell every desktop to set picture to POSIX file \"$STILL\""
 # That reaches only the Space in front on each display, so copy the entry macOS wrote for it to every other Space.
-SPACES_STORE=$(mktemp -t gate-spaces)
-SPREAD=0
+# The agent writes that entry a moment later and must not be stopped before it has.
+SPREAD=(python3 ./wallpaper-spaces.py set "$WALLPAPER_STORE" "$STILL")
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
-  if SPREAD_ERROR=$(python3 ./wallpaper-spaces.py set "$WALLPAPER_STORE" "$STILL" "$SPACES_STORE" 2>&1); then
-    if replace_wallpaper_store "$SPACES_STORE"; then SPREAD=1; else SPREAD_ERROR="could not write the wallpaper store"; fi
-    break
-  fi
+  if "${SPREAD[@]}" /dev/null 2>/dev/null; then break; fi
 done
-rm -f "$SPACES_STORE"
+SPREAD_ERROR=
+if ! SAID=$(replace_wallpaper_store "${SPREAD[@]}" 2>&1); then SPREAD_ERROR=${SAID:-could not write the wallpaper store}; fi
 # Older macOS reads the saver from this key.
 defaults -currentHost write com.apple.screensaver moduleDict -dict moduleName GateRoom path "$SAVER" type -int 0
 
@@ -88,7 +86,7 @@ launchctl bootstrap "gui/$UIDN" "$AGENT_PLIST"
 
 # Read back what macOS holds, so a silent miss is reported.
 ok=1
-[ $SPREAD = 1 ] || { echo "WARNING: the still was not copied to every Space: $SPREAD_ERROR" >&2; ok=0; }
+[ -z "$SPREAD_ERROR" ] || { echo "WARNING: the still was not copied to every Space: $SPREAD_ERROR" >&2; ok=0; }
 # The restarted WallpaperAgent answers only once it has read the store. Checked after that, the store shows what
 # macOS kept, because an entry it cannot read is reset.
 for _ in 1 2 3 4 5 6 7 8 9 10; do

@@ -29,7 +29,7 @@ if [ -f "$BACKUP/screensaver.plist" ]; then
   defaults -currentHost import com.apple.screensaver "$BACKUP/screensaver.plist" || rc=1
 fi
 if [ -f "$BACKUP/Index.plist" ]; then
-  replace_wallpaper_store "$BACKUP/Index.plist" || rc=1
+  replace_wallpaper_store cp "$BACKUP/Index.plist" || rc=1
 fi
 
 # WallpaperAgent needs a moment to restart before the desktop picture can be read.
