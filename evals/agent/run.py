@@ -12,6 +12,8 @@ Each run gets a disposable home folder outside this checkout. See README.md.
 
 import argparse
 import concurrent.futures
+import contextlib
+import ctypes
 import fnmatch
 import importlib.util
 import json
@@ -287,6 +289,7 @@ def run_once(case, env, source, args, number, out):
     # The agent sees this path, so it must not name the eval or the case.
     sandbox = Path(tempfile.mkdtemp(prefix="ws-", dir="/private/tmp"))
     result = {"case": case["id"], "run": number, "split": case["split"]}
+    process = timer = None
     try:
         repo, shell = build_sandbox(case, env, source, sandbox)
         (sandbox / "settings.json").write_text(json.dumps(settings_for(env, source, sandbox)))
@@ -356,8 +359,51 @@ def run_once(case, env, source, args, number, out):
     except Exception as error:  # one broken case must not lose the other results
         return {**result, "status": "error", "detail": f"{type(error).__name__}: {error}"}
     finally:
+        if timer:
+            timer.cancel()
+        if process:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait()
+            process.stdout.close()
+            with contextlib.suppress(BrokenPipeError):  # closing sends what was not read
+                process.stdin.close()
+        stop_programs(sandbox)
         if not args.keep:
             shutil.rmtree(sandbox, ignore_errors=True)
+
+
+def programs_in(sandbox):
+    """Process ids of the programs running in this case's macOS sandbox."""
+    # Claude Code gives each shell its own process group, and a program can change its parent and
+    # its folder, but none can leave the sandbox it was started in. A program of this case may write
+    # to the case folder and not to the folder above it. Both must exist: sandbox_check answers
+    # "denied" for a missing path.
+    libc = ctypes.CDLL(None)
+    path_filter = 1 | ctypes.c_int.in_dll(libc, "SANDBOX_CHECK_NO_REPORT").value
+    # The path is a variadic argument, which ctypes passes correctly only when it is left out here.
+    libc.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+
+    def may_write(pid, folder):
+        return libc.sandbox_check(pid, b"file-write-data", path_filter, ctypes.c_char_p(os.fsencode(folder))) == 0
+
+    listed = subprocess.run(["ps", "-axo", "pid="], check=True, capture_output=True, text=True).stdout
+    return [pid for pid in map(int, listed.split()) if may_write(pid, sandbox) and not may_write(pid, sandbox.parent)]
+
+
+def stop_programs(sandbox):
+    """Stop everything the agent, its setup or its checks left running, before the case folder goes."""
+    deadline = time.time() + 10
+    # A program may start another between the listing and the signal, so look until none is left.
+    while left := programs_in(sandbox):
+        if time.time() > deadline:
+            print(f"still running after the case ended: {left}", file=sys.stderr, flush=True)
+            return
+        for pid in left:
+            # A program that runs as root, such as ps, refuses the signal; it is reported if it stays.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        time.sleep(0.05)
 
 
 def say(process, text):

@@ -184,6 +184,7 @@ check-regressions:
     ./tests/just-update.sh
     ./tests/export-built-paths.sh
     ./tests/agent-shell.sh
+    ./tests/agent-eval.py
     ./tests/regressions.sh
 
 # Install Ponytail through each agent's native user-scoped package manager.
