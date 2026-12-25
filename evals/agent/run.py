@@ -36,6 +36,9 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 # Below this share of free memory no new run starts.
 MEMORY_FLOOR = int(os.environ.get("AGENT_EVAL_MEMORY_FLOOR", "20"))
 
+# Seconds a run may go on after its answer, for background work.
+AFTER_ANSWER = 120
+
 stop = threading.Event()
 stop_reason = []
 
@@ -295,12 +298,13 @@ def run_once(case, env, source, args, number, out):
         if profile:
             clean["CLAUDE_CONFIG_DIR"] = str(Path(profile).expanduser())
         started = time.time()
-        events, timed_out = [], False
+        events = []
         with open(sandbox / "stderr", "w") as err:
             process = subprocess.Popen(claude_command(case, env, args, sandbox), cwd=repo, env=clean, text=True,
                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                                        start_new_session=True)
-            timer = threading.Timer(case.get("timeout", 600), lambda: os.killpg(process.pid, signal.SIGKILL))
+            end = lambda: os.killpg(process.pid, signal.SIGKILL)
+            timer = threading.Timer(case.get("timeout", 600), end)
             timer.start()
             # prompt-2.md is the person's next message, sent once the first turn has ended.
             messages = [p.read_text() for p in (case["dir"] / "prompt.md", case["dir"] / "prompt-2.md") if p.exists()]
@@ -316,12 +320,15 @@ def run_once(case, env, source, args, number, out):
                     if messages:
                         say(process, messages.pop(0))
                     else:
+                        # Work the agent left in the background may still wake it, or never end.
                         process.stdin.close()
+                        timer.cancel()
+                        timer = threading.Timer(AFTER_ANSWER, end)
+                        timer.start()
                 if stop.is_set():
                     os.killpg(process.pid, signal.SIGKILL)
                     break
             process.wait()
-            timed_out = not timer.is_alive()
             timer.cancel()
         final = next((e for e in reversed(events) if e["type"] == "result"), None)
         folder = out / case["id"] / str(number)
@@ -330,7 +337,7 @@ def run_once(case, env, source, args, number, out):
         (folder / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
         if stop.is_set():
             return {**result, "status": "stopped"}
-        if timed_out:
+        if not final and time.time() - started >= case.get("timeout", 600):
             return save(folder, {**result, "status": "timeout", "passed": False, "checks": {"finished in time": False}})
         if not final or final.get("is_error"):
             detail = (final or {}).get("result") or (sandbox / "stderr").read_text()[-400:]
