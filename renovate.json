@@ -31,6 +31,12 @@
       "platformAutomerge": false
     },
     {
+      "description": "One PR for the daily packages/npm updates, because every PR and every merge starts a full macOS build of both systems. Not majors: a group renames their branches, so Renovate would forget the closed npm 12 PR (#91) and auto-merge npm 12",
+      "groupName": "npm CLIs",
+      "matchFileNames": ["packages/npm/**"],
+      "matchUpdateTypes": ["minor", "patch"]
+    },
+    {
       "description": "Group TanStack packages",
       "groupName": "TanStack",
       "matchPackageNames": ["/^@tanstack//"]
