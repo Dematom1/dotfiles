@@ -34,11 +34,9 @@ unset_alike() {
 # write as its last argument; it runs with the agent suspended, so it reads the newest store and no later choice is
 # lost. The agent is then killed so launchd starts a fresh one that reads the new file.
 replace_wallpaper_store() (
-  # A suspended agent is never restarted by itself, so an interrupted run has to end it too.
+  # A suspended agent is never restarted by itself, so an interrupted run has to end it too. Bash runs this
+  # trap on a fatal signal as well.
   trap 'rm -f "$WALLPAPER_STORE.new"; killall -KILL WallpaperAgent 2>/dev/null || true' EXIT
-  trap 'exit 129' HUP
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
   killall -STOP WallpaperAgent 2>/dev/null || true
   "$@" "$WALLPAPER_STORE.new" && mv "$WALLPAPER_STORE.new" "$WALLPAPER_STORE"
 )
