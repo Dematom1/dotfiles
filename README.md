@@ -293,7 +293,10 @@ Updates arrive as pull requests:
   day old, refreshes the branch-tracked inputs, opens or refreshes one PR, and
   enables GitHub auto-merge only when main requires `darwin-build`.
 - `.github/workflows/darwin-build.yml` builds both Macs' systems and runs
-  `nix flake check` on `macos-15` (Apple silicon) for every PR. The main
+  `nix flake check` on `macos-26` (Apple silicon) for every PR. Builds of main
+  start from nothing and save every package they built in GitHub's cache
+  (`scripts/export-built-paths.sh`). Every other build reuses those packages,
+  so it builds only what changed. The main
   ruleset requiring its `darwin-build` check is pending in infrastructure
   Terraform; flake update PRs remain unmerged automatically until it exists.
 
