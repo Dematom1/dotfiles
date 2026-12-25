@@ -145,8 +145,8 @@ install over an app that has no Homebrew receipt). Run `just setup-infinitary`
 once: on a fresh Mac it installs the cask on the channel in use (stable by
 default); where the app is already installed it runs `brew install --cask
 --adopt`, which registers the app in place, but only when its version equals the
-cask's. After that, upgrade with `brew upgrade --cask infinitary-labs/tap/infinitary`
-(or `infinitary-labs/tap/infinitary@alpha` on the alpha channel).
+cask's. After that, update it with `just update-casks --with-infinitary` (see
+[Updating and checks](#updating-and-checks)).
 
 Antigravity is declared as two casks, `antigravity` (the app) and
 `antigravity-cli` (`agy`, linked into `/opt/homebrew/bin`, which Infinitary
@@ -799,8 +799,29 @@ cd "$HOME/Code/dotfiles"
 git pull
 just rebuild          # system, Homebrew, Home Manager, and profile packages
 just update           # skills, the FirstMate agent stack, and Ponytail
+just update-casks     # installed Homebrew casks (macOS)
 just check-regressions
 ```
+
+`just update-casks` updates every outdated cask Homebrew has on record, except
+pinned ones, and leaves formulae alone. It never uses `--zap`.
+
+- **Infinitary needs a yes.** Updating it pauses every task it runs until it
+  restarts, so by default the command only says that an update is waiting. In a
+  terminal it asks. Elsewhere, such as in a coding agent's shell, get a yes
+  first, then run `just update-casks --with-infinitary`. That also repairs a
+  copy that Homebrew installed but has no record of. A copy from the downloads
+  page updates itself and is left alone.
+- **It outlives the shell that started it.** The work runs as a launchd job, so
+  it finishes although Infinitary restarts and stops its agents' shells. The
+  log is `~/Library/Logs/update-casks.log`; `just update-casks --status` shows
+  the last run and says whether it finished, failed, was cut off (exit 1) or is
+  still running (exit 2).
+- **It is safe to run again.** A second call joins a run in progress, and the
+  run after a cut-off one installs the interrupted cask again.
+- **macOS may refuse the change.** The job checks this before it replaces an
+  app. If it says so, allow `bash` under System Settings > Privacy & Security >
+  App Management and run it again.
 
 `just check-regressions` evaluates both flake profiles and verifies their
 Darwin and Home Manager homes. Its Terraform check selects both Darwin profiles
@@ -810,7 +831,8 @@ operator path when safe local evidence is available. It also checks profile
 validation, selective OpenCode links, the kept skill sources, SketchyBar
 state-file safety (on macOS; on Linux it instead asserts the hook stays
 undefined), AXI hook failures and stale shadowing copies, the Neovim fff search mapping, the shell
-coding agents get, and shell regressions.
+coding agents get, the cask update job against a stand-in Homebrew and launchd,
+and shell regressions.
 
 `just eval` replays recurring agent failures through Claude Code and scores the
 instructions, shell, skills, and hooks in this checkout. See
