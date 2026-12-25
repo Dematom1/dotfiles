@@ -22,9 +22,10 @@ echo needle > "$tmp/files/one.txt"
 touch -t 202601010000 "$tmp/files/old.txt"
 
 # in_shell AGENT COMMAND: what the command prints after the profile was read.
+# shellcheck disable=SC2016  # the inner shell expands these
 in_shell() {
   (cd "$tmp/files" && env -u CLAUDECODE -u AI_AGENT ${1:+CLAUDECODE=1} HOME="$tmp" \
-    zsh -fc "source '$tmp/.zshrc' >/dev/null 2>&1; eval ${2@Q}" < /dev/null 2>&1) || true
+    zsh -fc 'source "$HOME/.zshrc" >/dev/null 2>&1; eval "$1"' zsh "$2" < /dev/null 2>&1) || true
 }
 
 [[ $(in_shell "" "alias ls") == *eza* ]] || fail "a person's shell lost its ls alias"
