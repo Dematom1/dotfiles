@@ -330,6 +330,26 @@ def reconcile_claude_json(run: Run, manifest: dict) -> None:
         run.write_text(path, dump_json(data, original), "; ".join(changes))
 
 
+def reconcile_claude_settings(run: Run, manifest: dict) -> None:
+    """Ensure the keys declared under claude.settings; every other key stays as it is.
+
+    Claude Code deletes transcripts older than cleanupPeriodDays (30 by default)
+    at startup, so the declared value is what keeps history.
+    """
+    path = HOME / ".claude/settings.json"
+    loaded = load_json(path, create=True)
+    if loaded is None:
+        return
+    data, original = loaded
+    desired = manifest["claude"]["settings"]
+    changed = {key: value for key, value in desired.items() if data.get(key) != value}
+    if not changed:
+        return
+    data.update(changed)
+    summary = ", ".join(f"{key} {value}" for key, value in changed.items())
+    run.write_text(path, dump_json(data, original), f"settings {summary}")
+
+
 def hook_text(hook: dict) -> str:
     return str(hook.get("command") or hook.get("url") or hook.get("prompt") or "")
 
@@ -1071,6 +1091,7 @@ def main() -> int:
             ("Claude plugins", lambda: reconcile_claude_plugins(run, manifest)),
             ("project hooks", lambda: reconcile_project_hooks(run, manifest)),
             ("Claude MCP servers", lambda: reconcile_claude_json(run, manifest)),
+            ("Claude settings", lambda: reconcile_claude_settings(run, manifest)),
             (
                 "Claude hooks",
                 lambda: hooks(HOME / ".claude/settings.json", hook_policy("claude")),
