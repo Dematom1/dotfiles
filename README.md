@@ -762,6 +762,11 @@ The runtime uses a selective diagnostics policy:
   `~/.cache/puppeteer/chrome/current` link that
   `CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH` points through; a failed download
   only warns and keeps the previous build.
+- A browser that `chrome-devtools-axi` launched closes after 30 minutes without
+  a command (`CHROME_DEVTOOLS_AXI_IDLE_TIMEOUT_MS`), so a session that never
+  runs `chrome-devtools-axi stop` does not leave Chrome in memory. The next
+  command starts a fresh browser; earlier pages are gone. A browser that is
+  already running keeps the setting it started with.
 - Clawdbot is intentionally retired. It is not a package, bootstrap dependency,
   or launch service in this repository and must not be added back without an
   explicit decision.

@@ -151,6 +151,10 @@ in
     CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS = "1";
     # Chrome for Testing, kept current by home.activation.chromeForTesting.
     CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH = "${config.home.homeDirectory}/.cache/puppeteer/chrome/current/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    # 30 minutes in ms. The browser helper outlives the session that started it
+    # and by default runs until `chrome-devtools-axi stop`; it ignores any value
+    # that is not a whole number, such as "30m".
+    CHROME_DEVTOOLS_AXI_IDLE_TIMEOUT_MS = "1800000";
   };
 
   # Edit-in-place: the real files stay in the repo, ~ just points at them
