@@ -187,6 +187,7 @@ check-regressions:
     ./tests/agent-shell.sh
     ./tests/agent-eval.py
     ./tests/regressions.sh
+    ./tests/pin-downgrade.sh
 
 # Install Ponytail through each agent's native user-scoped package manager.
 # Claude Code is shared by both Mac profiles; the Linux sandbox remains Pi-only
