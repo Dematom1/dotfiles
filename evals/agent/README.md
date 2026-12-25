@@ -8,7 +8,7 @@ Change one of those, run the eval, and see whether agents do better.
 just eval                                   # every case, 3 runs each
 just eval newest-files 'docs-*' --runs 10   # some cases, more runs
 just eval --ref origin/main                 # the instructions of another version
-just eval --model sonnet --save scores/after.json
+just eval --model claude-sonnet-5-5 --save scores/after.json
 just eval-compare scores/before.json scores/after.json
 just eval-show working-tree/newest-files/1  # read one run
 ```
@@ -64,6 +64,22 @@ Fixes may only be worked out on `tuned` cases. `held-out` cases share a cause wi
 but look different, so they show whether a fix is too narrow. Do not read held-out failures
 while writing a fix, do not loosen a check to raise a score, and do not reword a case that passes
 until it fails. A score is the average pass rate of the cases.
+
+## Scores
+
+`scores/` keeps the scores of 2026-12-24, on Claude Sonnet 5.5 with 5 runs per case. "Before" is the
+main branch without this eval's fixes, "after" is with them.
+
+| Cases | Before | After |
+| --- | --- | --- |
+| Tuned, 38 | 69% | 99% |
+| Held-out, 14 | 86% | 100% |
+
+`just eval-compare scores/before-sonnet-5.5.json scores/after-sonnet-5.5.json` lists every case.
+30 of the 52 cases passed all 5 runs before the fixes. They are kept to catch a fix that breaks
+something else. Three held-out cases, `docs-in-other-words`, `evidence-against-a-claim` and
+`helper-named-like-an-alias`, were read while their checks were corrected, before the fixes were
+written, so they are not fully blind. The other 11 went from 98% to 100%.
 
 ## Isolation
 
