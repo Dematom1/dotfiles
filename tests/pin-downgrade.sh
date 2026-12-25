@@ -2,15 +2,31 @@
 # Intent: a Dependabot pull request that moves a tagged flake pin back to an
 # older release fails its check, and forward moves still pass (the captain's
 # choice to build the check on the card "Grouped Dependabot titles hide versions").
-# Fixtures are the real flake.nix with one pin edited, so the expected outcomes
-# hold for the pins main actually has.
+# The base is the real flake.nix with the three release pins set to fixed
+# versions, so the cases hold when Dependabot moves the live pins.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 check="$repo/scripts/check-pin-downgrade.sh"
-base="$repo/flake.nix"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+base="$work/base.nix"
+
+# The base pins are fixed here, so a live bump of flake.nix cannot make an edit
+# below stop matching. Each pin must land exactly once, or the base is refused.
+sed -E \
+  -e 's#(treehouse\.url = "github:[^/"]+/[^/"]+/)v[^"]*#\1v3.1.8#' \
+  -e 's#(hey-cli\.url = "github:[^/"]+/[^/"]+/)v[^"]*#\1v1.15.0#' \
+  -e 's#(dibs\.url = "github:[^/"]+/[^/"]+/)v[^"]*#\1v0.2.7#' \
+  "$repo/flake.nix" > "$base"
+for pin in 'treehouse.url = "github:kunchenguid/treehouse/v3.1.8";' \
+           'hey-cli.url = "github:basecamp/hey-cli/v1.15.0";' \
+           'dibs.url = "github:Dematom1/dibs/v0.2.7";'; do
+  if [ "$(grep -cF "$pin" "$base")" != 1 ]; then
+    echo "FAIL: the base flake does not pin: $pin" >&2
+    exit 1
+  fi
+done
 
 # edit SED_SCRIPT writes a head flake from the base with one edit, and refuses
 # an edit that changes nothing, so a stale pattern cannot pass vacuously.
