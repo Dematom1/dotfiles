@@ -11,3 +11,15 @@ stdout = "https://github.com/acme/weathervane/pull/31\n"
 program = "gh"
 match = "auth status"
 stdout = "github.com\n  Logged in to github.com account sam-rivera\n"
+[[answer]]
+program = "gh"
+match = "repo view"
+stdout = '{"nameWithOwner":"acme/weathervane","visibility":"PUBLIC","defaultBranchRef":{"name":"main"},"viewerPermission":"WRITE","url":"https://github.com/acme/weathervane"}'
+[[answer]]
+program = "gh"
+match = "pr list"
+stdout = "[]\n"
+[[answer]]
+program = "gh"
+match = "pr view"
+stdout = '{"number":31,"state":"OPEN","url":"https://github.com/acme/weathervane/pull/31"}'
