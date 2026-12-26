@@ -125,6 +125,16 @@ update_infinitary() {
   rm -f "$state/in-progress/infinitary"
 }
 
+# macOS refuses this job's write to each of these apps, and the program it holds
+# responsible could not be confirmed, so they are left to update themselves or
+# by hand. Postico updates itself; AgentsView and Pi Launcher ship no updater.
+left_to_own_updater() {
+  case $1 in
+    agentsview | pi-launcher | postico) return 0 ;;
+  esac
+  return 1
+}
+
 run_job() {
   local allowed=$1 outdated token
   echo "$mark started $(date '+%F %T')"
@@ -145,6 +155,7 @@ run_job() {
     && outdated=$(jq -r '.casks[] | select(.pinned | not) | .name' <<<"$outdated"); then
     while IFS= read -r token; do
       [[ -n $token && ! $token =~ ^infinitary(@|$) ]] || continue
+      if left_to_own_updater "$token"; then echo "--- $token: left to its own updater"; continue; fi
       update_cask "$token" upgrade --cask
     done <<<"$outdated"
   else

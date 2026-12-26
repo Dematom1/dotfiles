@@ -194,15 +194,29 @@ class UpdateCasksTest(unittest.TestCase):
 
     def test_updates_recorded_casks_and_leaves_infinitary_waiting_for_a_yes(self):
         self.cask("ghostty", "1.1.3", "1.2.0", "1.1.3")
-        self.cask("pi-launcher", "1.2.1", "1.2.27", "1.2.1")
+        self.cask("ngrok", "3.36.0", "3.39.17", "3.36.0")
         self.cask("postico", "2.3.3", "2.3.6", "2.3.3", pinned=True)
         self.cask("infinitary", "0.8.17", "0.8.21", "0.8.17")
         result = self.just("update-casks")
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(self.changes(), ["upgrade --cask ghostty", "upgrade --cask pi-launcher"])
-        self.assertEqual((self.app("ghostty"), self.app("pi-launcher")), ("1.2.0", "1.2.27"))
+        self.assertEqual(self.changes(), ["upgrade --cask ghostty", "upgrade --cask ngrok"])
+        self.assertEqual((self.app("ghostty"), self.app("ngrok")), ("1.2.0", "3.39.17"))
         self.assertEqual((self.app("postico"), self.app("infinitary")), ("2.3.3", "0.8.17"))
         self.assertIn("just update-casks --with-infinitary", result.stdout)
+
+    def test_leaves_agentsview_pi_launcher_and_postico_to_their_own_updaters(self):
+        # Captain's choice on the card: macOS refuses this job's write to these apps.
+        self.cask("ghostty", "1.1.3", "1.2.0", "1.1.3")
+        self.cask("agentsview", "0.36.1", "0.53.0", "0.36.1")
+        self.cask("pi-launcher", "1.2.1", "1.2.27", "1.2.1")
+        self.cask("postico", "2.3.3", "2.3.6", "2.3.3")
+        result = self.just("update-casks")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.changes(), ["upgrade --cask ghostty"])
+        self.assertEqual((self.app("agentsview"), self.app("pi-launcher"), self.app("postico")),
+                         ("0.36.1", "1.2.1", "2.3.3"))
+        for name in ("agentsview", "pi-launcher", "postico"):
+            self.assertIn(f"--- {name}: left to its own updater", result.stdout)
 
     def test_updates_infinitary_on_record_after_a_yes_and_starts_its_run_again(self):
         self.cask("infinitary", "0.8.17", "0.8.21", "0.8.17")
