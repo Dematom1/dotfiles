@@ -363,26 +363,23 @@ approve any recommendation merely to test discovery. Review/merge actions,
 credentials, and repository action policy are separate operator concerns and
 are not changed by this discovery configuration.
 
-### M87 firstmate notifications
+### M87 desktop notifications
 
 Run `just rebuild` to install the macOS Home Manager job in
 [modules/m87-notify.nix](modules/m87-notify.nix). It polls `m87 list` every five
 minutes. New recommended GitHub pull requests and issues produce one batched
-firstmate note and a macOS notification. Empty batches are quiet. The job
-never merges or approves items.
+macOS notification. Empty batches are quiet. The job never merges or approves
+items and does not write to an inbox.
 
-Firstmate must already be available at
-`/Users/laszlohoranszky/agent-workspace/bin/fm-inbox.sh`; the job sets `FM_HOME`
-to `/Users/laszlohoranszky/agent-workspace`. Messages contain validated GitHub
+Messages contain validated GitHub
 pull-request and issue URLs and the fixed label `recommended: review`, not
 free-form summaries or verdicts. Items in `dematom-labs/infrastructure` request
 review only and state that a separate decision is required.
 
 The notifier tracks delivered item IDs in
 `~/.local/state/m87-notify/seen.json`. A changed recommendation for an already
-seen item does not trigger another note. Failed notes retry on a later poll
-with the same request ID if the batch is unchanged. Desktop notification
-failures do not retry a delivered note. Logs are in
+seen item does not trigger another notification. If the macOS notification
+command fails, the job leaves the batch unseen for the next poll. Logs are in
 `~/Library/Logs/m87-notify.log` and `~/Library/Logs/m87-notify.error.log`.
 
 ### Declarative agent tooling

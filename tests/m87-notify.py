@@ -13,6 +13,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/m87-notify.py"
 
 
 class NotifyTest(unittest.TestCase):
+    """Desktop-only delivery must not depend on the retired inbox service."""
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -26,23 +28,13 @@ sys.stdout.write((root / "inbox").read_text())
 sys.exit(int((root / "m87-exit").read_text()) if (root / "m87-exit").exists() else 0)
 """,
         )
-        self.inbox = self.stub(
-            "fm-inbox.sh",
-            """
-assert os.environ["FM_HOME"] == "/Users/laszlohoranszky/agent-workspace"
-assert sys.argv[1] == "note" and sys.argv[2] == "--request-id" and sys.argv[4] == "--"
-assert sys.argv[3].startswith("m87-")
-with (root / "notes").open("a") as out:
-    out.write(json.dumps(sys.argv[1:]) + "\\n")
-sys.exit(1 if (root / "fail-note").exists() else 0)
-""",
-        )
         self.osascript = self.stub(
             "osascript",
             """
 assert sys.argv[1] == "-e" and "on run argv" in sys.argv[2]
 with (root / "notifications").open("a") as out:
     out.write(json.dumps(sys.argv[3]) + "\\n")
+sys.exit(int((root / "fail-notification").exists()))
 """,
         )
 
@@ -63,8 +55,6 @@ with (root / "notifications").open("a") as out:
                 str(SCRIPT),
                 "--m87",
                 self.m87,
-                "--inbox",
-                self.inbox,
                 "--osascript",
                 self.osascript,
             ],
@@ -76,8 +66,8 @@ with (root / "notifications").open("a") as out:
         self.assertEqual(result.stdout, "")
         return result
 
-    def notes(self):
-        path = self.root / "notes"
+    def notifications(self):
+        path = self.root / "notifications"
         return (
             [json.loads(line) for line in path.read_text().splitlines()]
             if path.exists()
@@ -104,9 +94,7 @@ with (root / "notifications").open("a") as out:
 """
         self.poll(inbox)
         self.poll(inbox.replace("rec-one", "rec-updated"))
-        self.assertEqual(len(self.notes()), 1)
-        summary = self.notes()[0][-1]
-        self.assertIn("m87: 3 new recommendations to review:", summary)
+        summary, = self.notifications()
         self.assertEqual(
             summary,
             "m87: 3 new recommendations to review: "
@@ -114,7 +102,6 @@ with (root / "notifications").open("a") as out:
             "https://github.com/example/project/pull/1 - recommended: review ; "
             "https://github.com/example/project/pull/2 - recommended: review",
         )
-        self.assertEqual(json.loads((self.root / "notifications").read_text()), summary)
         state = self.root / ".local/state/m87-notify/seen.json"
         self.assertEqual(
             json.loads(state.read_text()),
@@ -123,8 +110,7 @@ with (root / "notifications").open("a") as out:
 
     def test_empty_inbox(self):
         self.poll("inbox: []\n")
-        self.assertEqual(self.notes(), [])
-        self.assertFalse((self.root / "notifications").exists())
+        self.assertEqual(self.notifications(), [])
 
     def test_ignored_items(self):
         self.poll(
@@ -150,9 +136,9 @@ with (root / "notifications").open("a") as out:
                 }
             )
         )
-        self.assertEqual(self.notes(), [])
+        self.assertEqual(self.notifications(), [])
 
-    def test_only_trusted_fields_reach_note_and_notification(self):
+    def test_only_trusted_fields_reach_notification(self):
         self.poll(
             json.dumps(
                 {
@@ -181,7 +167,7 @@ with (root / "notifications").open("a") as out:
                 }
             )
         )
-        summary = self.notes()[0][-1]
+        summary, = self.notifications()
         self.assertEqual(
             summary,
             "m87: 3 new recommendations to review: "
@@ -190,9 +176,8 @@ with (root / "notifications").open("a") as out:
             "https://github.com/a/b/pull/2 - recommended: review ; "
             "https://github.com/a/b/pull/3 - recommended: review",
         )
-        self.assertEqual(json.loads((self.root / "notifications").read_text()), summary)
 
-    def test_note_failure_retries_same_request(self):
+    def test_desktop_failure_retries_without_marking_seen(self):
         inbox = json.dumps(
             {
                 "inbox": [
@@ -204,24 +189,24 @@ with (root / "notifications").open("a") as out:
                 ]
             }
         )
-        (self.root / "fail-note").touch()
+        (self.root / "fail-notification").touch()
         self.poll(inbox, expected=1)
         self.assertFalse((self.root / ".local/state/m87-notify/seen.json").exists())
-        (self.root / "fail-note").unlink()
+        (self.root / "fail-notification").unlink()
         self.poll(inbox)
-        self.assertEqual(self.notes()[0], self.notes()[1])
+        self.assertEqual(self.notifications()[0], self.notifications()[1])
         self.poll(inbox)
-        self.assertEqual(len(self.notes()), 2)
+        self.assertEqual(len(self.notifications()), 2)
 
     def test_unavailable_is_quiet(self):
         (self.root / "m87-exit").write_text("1")
         self.assertEqual(self.poll("inbox: []\n").stderr, "")
-        self.assertEqual(self.notes(), [])
+        self.assertEqual(self.notifications(), [])
 
     def test_bad_output_does_not_advance_state(self):
         result = self.poll("not valid: [yaml", expected=1)
         self.assertNotIn("not valid", result.stderr)
-        self.assertEqual(self.notes(), [])
+        self.assertEqual(self.notifications(), [])
 
 
 if __name__ == "__main__":
