@@ -11,8 +11,11 @@ let
     };
     dependencies = old.dependencies ++ [ python3Packages.pygments ];
     # Timing-sensitive UI tests that flake on loaded CI runners.
+    # Pytest matches node IDs with --deselect, not the -k filter used by disabledTests.
+    disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [
+      "tests/test_widget_visibility.py::test_hide"
+    ];
     disabledTests = (old.disabledTests or [ ]) ++ [
-      "test_widget_visibility.py::test_hide"
       "test_command_palette_option_highlighted_event"
     ];
   });
