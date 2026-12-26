@@ -36,14 +36,14 @@ is recorded when first seen and is marked notified only after its digest is
 written. This prevents duplicate notifications while retaining a pending
 candidate until the next grouped run.
 
-The scheduled output is:
+The default report is:
 
 ```text
 ~/.local/state/ai-tool-update-digest/digest.md
 ```
 
-The launch agent runs daily at the time declared by `StartCalendarInterval` in
-`configuration.nix`. Pending changes are grouped on Monday. A release whose
+The collector runs only on demand. By default it groups pending changes on
+Monday. Use `--force` to generate a report on any day. A release whose
 notes contain security or compatibility terms produces an immediate alert
 line. Every digest has these sections:
 
@@ -52,20 +52,14 @@ line. Every digest has these sections:
 - `Informational` - low-risk metadata or patch drift;
 - `Unknown source` - absent, unreliable, or unavailable release metadata.
 
-## Install the schedule
+## Generate and read the report
 
-The launch agent is declared in `configuration.nix` through
-`launchd.user.agents`. It is not installed by the collector itself. On the
-captain's personal Apple Silicon Mac, from the canonical checkout:
+From the repository root, run:
 
 ```bash
-cd "$HOME/Code/dotfiles"
-just rebuild personal
+python3 scripts/ai-tool-update-digest.py --force
+less "$HOME/.local/state/ai-tool-update-digest/digest.md"
 ```
-
-For the work profile, use `just rebuild work`. The rebuild is an attended
-nix-darwin activation and must be approved separately. It does not run an
-update for any tracked tool.
 
 ## Verify without changing anything
 
@@ -84,33 +78,13 @@ jq empty "$sample_state/state.json"
 grep -E '^## (Action required|Review|Informational|Unknown source)$' "$sample_state/digest.md"
 ```
 
-Confirm the declarative agent is loaded and the persisted output is readable:
-
-```bash
-launchctl print "gui/$(id -u)" | grep -F ai-tool-update-digest
-stat -f '%Sp %N' "$HOME/.local/state/ai-tool-update-digest/state.json"
-cat "$HOME/.local/state/ai-tool-update-digest/digest.md"
-```
-
+Check the disposable state with `stat -f '%Sp %N' "$sample_state/state.json"`.
 The expected state permission starts with `-rw-------`. If the source check is
 offline, the digest reports the source under `Unknown source` instead of
 retrying with credentials or taking a mutating fallback.
 
-## Manual run and rollback
-
-A manual weekly preview can use a disposable state file:
-
-```bash
-cd "$HOME/Code/dotfiles"
-tmp="$(mktemp -d)"
-python3 scripts/ai-tool-update-digest.py --force \
-  --state "$tmp/state.json" \
-  --output "$tmp/digest.md"
-less "$tmp/digest.md"
-```
+## Rollback
 
 There is no collector rollback operation because the collector does not modify
-tools. To remove the schedule, revert the `launchd.user.agents` declaration and
-run the normal attended nix-darwin rebuild. Keep the prior tool binary, package
-pin, cask, or Nix closure and follow the rollback note in the digest before any
-approved manual change.
+tools. Keep the prior tool binary, package pin, cask, or Nix closure and follow
+the rollback note in the digest before any approved manual change.
