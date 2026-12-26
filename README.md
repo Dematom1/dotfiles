@@ -808,7 +808,9 @@ just check-regressions
 ```
 
 `just update-casks` updates every outdated cask Homebrew has on record, except
-pinned ones, and leaves formulae alone. It never uses `--zap`.
+pinned ones, and leaves formulae alone. It never uses `--zap`. It leaves
+AgentsView, Pi Launcher and Postico to their own updaters: macOS refuses this
+job's write to those apps.
 
 - **Infinitary needs a yes.** Updating it pauses every task it runs until it
   restarts, so by default the command only says that an update is waiting. In a
