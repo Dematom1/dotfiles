@@ -1,0 +1,34 @@
+# Settings for .github/workflows/shared-rules.yml. The rules and keys are described in
+# shared-rules/README.md of Dematom1/oss-workflows.
+
+# A test file is covered when a workflow runs the command beside it. darwin-build runs
+# `nix flake check`, which runs three of these tests. No workflow runs `just check-regressions`
+# yet, so its files stay listed until one does.
+test_commands:
+  - run: nix flake check
+    files: ["tests/dibs-create-guard.py", "tests/dibs-shims.sh", "tests/dibs-sweep-job.sh"]
+  - run: just check-regressions
+    files:
+      [
+        "tests/m87-migration.py",
+        "tests/nvim-fff.sh",
+        "tests/usernames.sh",
+        "tests/claude-launch.sh",
+        "tests/terraform.sh",
+        "tests/agent-tools.sh",
+        "tests/agent-tooling.py",
+        "tests/dibs-create-guard.py",
+        "tests/pi-signed.sh",
+        "tests/m87-notify.py",
+        "tests/ponytail.sh",
+        "tests/just-update.sh",
+        "tests/update-casks.py",
+        "tests/export-built-paths.sh",
+        "tests/agent-shell.sh",
+        "tests/agent-eval.py",
+        "tests/regressions.sh",
+        "tests/pin-downgrade.sh"
+      ]
+
+# Loaded by location, so nothing names it: sketchybar reads sketchybarrc from its config folder.
+entry_files: ["sketchybar/sketchybarrc"]
