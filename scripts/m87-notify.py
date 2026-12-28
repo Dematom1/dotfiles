@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Forward new recommended PRs to firstmate without mutating the m87 inbox."""
+"""Show new recommendations on macOS without mutating the m87 inbox."""
 
 import argparse
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,8 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-
-FIRSTMATE_HOME = "/Users/laszlohoranszky/agent-workspace"
 
 
 def recommendation(item):
@@ -74,32 +71,17 @@ def run(args):
         if not batch:
             return
         ids = sorted(batch)
-        digest = hashlib.sha256(json.dumps(ids).encode()).hexdigest()
         summary = f"m87: {len(ids)} new recommendations to review: " + " ; ".join(
             f"{batch[item_id]['url']} - {recommendation(batch[item_id])}"
             for item_id in ids
         )
-        subprocess.run(
-            [args.inbox, "note", "--request-id", f"m87-{digest}", "--", summary],
-            env={**os.environ, "FM_HOME": FIRSTMATE_HOME},
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=True,
-            timeout=60,
-        )
         script = 'on run argv\ndisplay notification (item 1 of argv) with title "m87"\nend run'
-        try:
-            subprocess.run(
-                [args.osascript, "-e", script, summary],
-                capture_output=True,
-                check=True,
-                timeout=30,
-            )
-        except (OSError, subprocess.SubprocessError):
-            print(
-                "m87-notify: desktop notification failed; firstmate note delivered",
-                file=sys.stderr,
-            )
+        subprocess.run(
+            [args.osascript, "-e", script, summary],
+            capture_output=True,
+            check=True,
+            timeout=30,
+        )
         with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as output:
             temporary = Path(output.name)
             try:
@@ -115,7 +97,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--m87", default="m87")
     parser.add_argument("--yq", default="yq")
-    parser.add_argument("--inbox", default=f"{FIRSTMATE_HOME}/bin/fm-inbox.sh")
     parser.add_argument("--osascript", default="/usr/bin/osascript")
     args = parser.parse_args()
     try:
