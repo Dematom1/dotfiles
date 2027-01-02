@@ -56,6 +56,9 @@ pkgs.testers.runNixOSTest {
     };
 
     virtualisation = {
+      # A disk with its own boot loader holds only the system, not the host's
+      # store, so name what the test script reads.
+      additionalPaths = [ image downloadedBrowser page ];
       memorySize = 6144;
       cores = 4;
       diskSize = 16384;
