@@ -27,6 +27,7 @@ import freeze  # noqa: E402
 import population  # noqa: E402
 import reader  # noqa: E402
 import store as stores  # noqa: E402
+import verdicts  # noqa: E402
 
 SESSIONS = Path.home() / "Library" / "Application Support" / "infinitary" / "crewmates"
 INSIDE = "REPLAY_SANDBOXED"
@@ -99,6 +100,30 @@ def command_sample(args):
         stores.Store(args.store, passphrase(args)).put_roster(roster)
     print(json.dumps({**roster["summary"], "test_seal": roster["test_seal"], "stored": not args.dry_run,
                       "roster_digest": contracts.digest(roster)}, indent=2))
+
+
+def command_requests(args):
+    tasks, sessions = population.load(reader.read_tasks(args.tasks), args.sessions)
+    study = tomllib.loads(args.study.read_text())
+    found = population.to_label(
+        tasks, sessions, study["seed"], links=reader.read_links(args.links) if args.links else (),
+        resolutions=optional(args.resolutions, {}), labels=optional(args.labels, {}),
+        since=args.since and day(args.since), until=args.until and day(args.until))
+    for task_id, request in found:
+        print(json.dumps({"task_id": task_id, "request": request}))
+
+
+def command_verdicts(args):
+    print(json.dumps(verdicts.queue(stores.Store(args.store, passphrase(args)), args.study_id), indent=2))
+
+
+def command_judge(args):
+    vault = stores.Store(args.store, passphrase(args))
+    if args.verdict is None:
+        print(verdicts.show(vault, args.study_id, args.ticket))
+        return
+    verdicts.give(vault, args.study_id, args.ticket, args.verdict == "pass", args.reviewer)
+    print("verdict recorded")
 
 
 def builder(args, vault):
@@ -189,7 +214,8 @@ def parser():
         return command
 
     for name, run, help in (("census", command_census, "count what can be replayed; writes nothing"),
-                            ("sample", command_sample, "group, split and draw the roster")):
+                            ("sample", command_sample, "group, split and draw the roster"),
+                            ("requests", command_requests, "print the requests still to label; writes nothing")):
         command = add(name, run, help)
         command.add_argument("--tasks", type=Path, required=True)
         command.add_argument("--sessions", type=Path, default=SESSIONS)
@@ -202,6 +228,7 @@ def parser():
             command.add_argument("--links", type=Path)
             command.add_argument("--labels", type=Path)
             command.add_argument("--resolutions", type=Path)
+        if name == "sample":
             command.add_argument("--development", action="append", default=[], metavar="TASK_ID")
             command.add_argument("--dry-run", action="store_true")
     for name, run, help in (("show", command_show, "print a candidate case for review"),
@@ -231,6 +258,12 @@ def parser():
     for name, run, help in (("power", command_power, "the families a pilot says the test needs"),
                             ("report", command_report, "quality, harm and allowance of a finished study")):
         add(name, run, help).add_argument("study_id")
+    add("verdicts", command_verdicts, "the attempts that await a person's verdict").add_argument("study_id")
+    command = add("judge", command_judge, "show one open attempt, or record your verdict on it")
+    command.add_argument("study_id")
+    command.add_argument("ticket")
+    command.add_argument("--verdict", choices=("pass", "fail"))
+    command.add_argument("--reviewer", default="", help="who gives the verdict; needed with --verdict")
     command = add("purge", command_purge, "delete expired entries, one case, or everything")
     command.add_argument("--case")
     command.add_argument("--all", action="store_true")
@@ -241,7 +274,7 @@ def main():
     args = parser().parse_args()
     if not os.environ.get(INSIDE):
         # Grading lays its hidden checks out in a temporary folder; a census writes nothing.
-        writable = {"census": [], "plan": [], "grade": [tempfile.gettempdir()]}
+        writable = {"census": [], "requests": [], "plan": [], "grade": [tempfile.gettempdir()]}
         sandbox(writable.get(args.command, [args.store]))
     require_no_network()
     try:

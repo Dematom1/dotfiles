@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import re
 
+import analysis
 import contracts
 import privacy
 import reader
@@ -234,6 +235,21 @@ def draw(pool, size, seed):
     return chosen, reserve
 
 
+def to_label(tasks, sessions, seed, links=(), resolutions=None, labels=None, since=None, until=None):
+    """[(task id, request)] of the families still without a relevance label, in the seeded order
+    the draw takes them. Nothing of what became of them is given."""
+    groups, ambiguous, _ = families(tasks, sessions, links, resolutions)
+    found = []
+    for family in sorted(groups, key=lambda family: order(seed, family)):
+        task_id, first = opening(groups[family], sessions)
+        started = tasks[groups[family][0]]["created_at"]
+        if task_id in (labels or {}) or family in ambiguous or screen(first) \
+                or (since is not None and started < since) or (until is not None and started >= until):
+            continue
+        found.append((task_id, first.request))
+    return found
+
+
 def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, development=(),
            since=None, until=None):
     """The roster. tasks: the whole export, so relatives link across dates; since and until pick the
@@ -306,6 +322,10 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
         f"not enough independent cases: {name} has {have} of {need}"
         for name, have, need in (("development", len(picked), size), ("main", len(main), study["main"]),
                                  ("diagnostic", len(diagnostic), wanted)) if have < need]
+    unrelated = sum(relevance[m["family"]] == "unrelated" for m in members if m["split"] == "test")
+    needed = analysis.unrelated_needed(study["limits"]) if "limits" in study else 0
+    if unrelated < needed:
+        shortfalls.append(f"not enough independent cases: unrelated has {unrelated} of {needed}")
     unlabelled = sum(relevance[f] == "unknown" for f in frame)
     if unlabelled:
         shortfalls.append(f"relevance is unlabelled for {unlabelled} families, so they cannot be diagnostic"

@@ -35,6 +35,7 @@ import guest  # noqa: E402
 import manifest  # noqa: E402
 import model  # noqa: E402
 import store as stores  # noqa: E402
+import verdicts  # noqa: E402
 
 AGENT_EVAL = HERE.parent / "agent"
 # Tools that act only on the guest. Anything that reaches further cannot be offered to a case.
@@ -122,7 +123,7 @@ def runtime_of(path=HERE / "runtime.toml"):
 def runner_digest():
     """Every file that decides what a guest holds or may do, and how an attempt is judged."""
     files = [HERE / name for name in ("trials.py", "guest.py", "manifest.py", "model.py", "freeze.py",
-                                      "contracts.py", "store.py")]
+                                      "contracts.py", "store.py", "analysis.py", "verdicts.py")]
     files += [AGENT_EVAL / name for name in ("run.py", "stand_in.py", "environment.toml")]
     return contracts.digest([file_digest(path) for path in files])
 
@@ -552,7 +553,7 @@ def plan(vault, study_id, runtime, line, cleaner, split="development", pilot="")
         before = vault.get("runner", name)
         if before is not None and before != state and (vault.trials(study_id) or before["halted"]):
             raise Blocked(["study:locked-differently"])
-        analysis.lock(vault, study_id, split, manifests, pilot)
+        analysis.lock(vault, study_id, split, manifests, pilot, runtime["max_replies"])
         vault.put("runner", name, state, until=vault.expiry("lock", name))
     return locked_study(vault, study_id)
 
@@ -627,14 +628,18 @@ def attempt(vault, locked, line, slot, script, cleaner, dated=""):
                     failed = limited or result.get("is_error") or violations \
                         or not broke and (not checks or not all(checks.values()))
                     outcome = "fail" if failed else "unscorable" if broke or graded["review"] else "pass"
-        return {
+        record = {
             "format": "replay-trial/1", "study_id": locked["study_id"], "case_id": case_id,
             "case_digest": pinned["case_digest"], "grader_digest": pinned["grader_digest"], "arm": arm,
             "attempt": slot["attempt"], "order": slot["order"], "manifest_digest": expected, "outcome": outcome,
             "checks": checks, "violations": violations, "seconds": observed.get("seconds", 0),
             "model_replies": observed.get("replies", 0), "tool_calls": observed.get("tool_calls", {}),
             "tokens": tokens, "stopped": why or "", "date": observed["date"], **counts_of(observed["events"]),
-        }, halt
+        }
+        if outcome == "unscorable":
+            # Taken now: the guest is gone when this returns, and with it the only copy of the work.
+            record["evidence"] = verdicts.keep(vault, record, case, observed["work"] / "repo", graded)
+        return record, halt
     finally:
         left = guest.remove(observed["work"])
         if left:
@@ -692,14 +697,15 @@ def run(vault, study_id, line, cleaner, script=(), runtime=None):
         if gates:
             raise Blocked(gates)
         lost_in_a_row = 0
+        ceiling = analysis.token_ceiling(vault.get("roster", "roster")["study"], locked["split"],
+                                         locked["runtime"]["max_replies"])
         while True:
             records = vault.trials(study_id)
             done = {seat(r) for r in records}
             slot = next((s for s in slots_of(locked, records) if seat(s) not in done), None)
             if slot is None:
                 return records
-            spent = sum(r["tokens"]["input"] + r["tokens"]["output"] + r["tokens"]["cache_write"] for r in records)
-            if spent >= locked["runtime"]["max_new_tokens"]:
+            if sum(map(analysis.new_tokens, records)) >= ceiling:
                 raise Halted("limit:study-tokens")
             started = f"{name}-{slot['case_id']}-{slot['arm']}-{slot['attempt']}"
             if vault.get("started", started):

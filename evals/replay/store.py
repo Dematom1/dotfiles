@@ -22,7 +22,8 @@ import contracts
 
 DEFAULT_ROOT = Path.home() / "Library" / "Application Support" / "AgentReplay"
 MAX_DAYS = 30
-KINDS = ("input", "provenance", "grader", "review", "roster", "lock", "trial", "runner", "started")
+KINDS = ("input", "provenance", "grader", "review", "roster", "lock", "trial", "runner", "started",
+         "evidence", "verdict")
 # Folders a sync client copies elsewhere, and temporary folders other accounts can read.
 SYNCED = ("Library/Mobile Documents", "Library/CloudStorage", "Dropbox", "Google Drive", "OneDrive",
           "Desktop", "Documents")
@@ -86,8 +87,11 @@ def purge(root, everything=False, name=None, now=None):
         except (ValueError, KeyError):
             expired = True  # unreadable, or left half written
         stem = path.name.split(".")[0]
-        of_study = path.parent.name in ("trial", "lock", "runner", "started") and stem.split("-")[0] == name
-        if everything or expired or stem == name or of_study:
+        of_study = path.parent.name in ("trial", "lock", "runner", "started", "evidence", "verdict") \
+            and stem.split("-")[0] == name
+        # Named study-case-ticket: withdrawing a case takes what a person was shown of it too.
+        of_case = path.parent.name in ("evidence", "verdict") and name in stem.split("-")[1:2]
+        if everything or expired or stem == name or of_study or of_case:
             path.unlink()
             removed += 1
     if everything:
