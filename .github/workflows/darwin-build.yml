@@ -1,6 +1,7 @@
 # Builds both Macs' nix-darwin systems on Apple silicon for every PR and for
-# main. The main ruleset that will require the `darwin-build` check is pending
-# in infrastructure Terraform. Keep the job name stable: that ruleset names it.
+# main. The main ruleset requires the `darwin-build` check by this job's name, so
+# renaming the job, or skipping whole pull requests by path, leaves them waiting
+# for a check that never reports. Infrastructure Terraform declares the ruleset.
 name: darwin-build
 
 on:

@@ -286,7 +286,8 @@ Updates arrive as pull requests:
   pass. One broken update holds back the whole group: to let the others
   through, add a later `packageRules` entry that sets `groupName` to `null` for
   that package.
-  Native platform auto-merge is disabled while the main ruleset is pending.
+  Native platform auto-merge stays off: GitHub would wait only for the required
+  checks, while Renovate waits for all of them.
 - Renovate also opens one lock file maintenance PR a month, which is merged by
   hand. Between monthly runs it leaves that PR alone, so if another merge
   conflicts with it, tick the PR's rebase checkbox to refresh it.
@@ -299,18 +300,18 @@ Updates arrive as pull requests:
   group, so the versions are in the PR body and file changes.
   `.github/workflows/pin-downgrade.yml` fails a Dependabot PR that moves
   treehouse, hey-cli or dibs back to an older release. It does not check
-  kubernetes-axi or docker-axi, which are pinned to branches. It blocks a merge
-  only once the main ruleset requires it, which is pending in infrastructure
-  Terraform, so still check the versions before merging.
+  kubernetes-axi or docker-axi, which are pinned to branches. The main
+  ruleset does not require it, so a failure does not block a merge: still check
+  the versions before merging.
   Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its
   rebuilt signer would drop off the App key's Keychain access list.
 - `.github/workflows/darwin-build.yml` builds both Macs' systems and runs
   `nix flake check` on `macos-26` (Apple silicon) for every PR. Builds of main
   start from nothing and save every package they built in GitHub's cache
   (`scripts/export-built-paths.py`). Every other build reuses those packages,
-  so it builds only what changed. The main
-  ruleset requiring its `darwin-build` check is pending in infrastructure
-  Terraform, so a merge does not yet wait for the build.
+  so it builds only what changed. The main ruleset, declared in infrastructure
+  Terraform, requires its `darwin-build` check, so a PR cannot merge until the
+  build passes.
 
 Merged updates are not activated automatically: run `just rebuild`. Roll back
 with a revert PR, or locally with `sudo darwin-rebuild --rollback`. Do not use
