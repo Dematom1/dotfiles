@@ -12,9 +12,12 @@ is the repository's own history.
 """
 
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
+import random
+import re
 import shutil
 import subprocess
 import sys
@@ -420,6 +423,106 @@ class Reading(Temp):
         path = self.write(self.temp / "tasks.jsonl", lines([{**task(1), "goal": "words"}]))
         with self.assertRaises(reader.Refused):
             reader.read_tasks(path)
+
+
+class Rules(Temp):
+    """Rules that must hold in every case, from the ask and its approved plan: families are split
+    before tuning, sampling is deterministic, weights stand for the eligible work, and a stored
+    entry is readable only until it expires. Seeded, so a failure repeats."""
+
+    SEED, CASES = 20270101, 400
+
+    def related_work(self, rng):
+        """Tasks with the relations real records have, some through tasks outside the window."""
+        count = rng.randrange(8, 40)
+        ids = [f"t{n:04d}" for n in range(count)]
+        tasks, sessions = {}, {}
+        for n, task_id in enumerate(ids):
+            parent = rng.choice(ids + ["outside-1", "outside-2"]) if rng.random() < 0.15 else None
+            branch = f"b/shared{rng.randrange(3)}" if rng.random() < 0.15 else f"b/{n}"
+            tasks[task_id] = task(n, parent_id=parent if parent != task_id else None, branch=branch)
+            said = request(n)
+            if rng.random() < 0.1:
+                said += f" see DEMO-{rng.randrange(count)}"
+            if rng.random() < 0.1:
+                said += f" for #{rng.randrange(3)}"
+            sessions[task_id] = [] if rng.random() < 0.1 else [reader.Session(
+                task_id=task_id, conversation=f"c{n}", first_at="2026-12-25", request=said)]
+        links = [(rng.choice(ids + ["outside-1"]), rng.choice(ids + ["outside-1"]),
+                  rng.choice(["replaced-by", "blocks", "related", "discovered-from"]))
+                 for _ in range(rng.randrange(count // 3))]
+        return tasks, sessions, links
+
+    def test_related_work_never_crosses_the_split(self):
+        rng = random.Random(self.SEED)
+        for case in range(self.CASES):
+            tasks, sessions, links = self.related_work(rng)
+            study = {**STUDY, "development": rng.randrange(1, 8), "main": rng.randrange(1, 20)}
+            roster = population.sample(tasks, sessions, study, links=links,
+                                       development=[rng.choice(sorted(tasks))])
+            placed = [(i, m["split"]) for m in roster["members"] for i in m["tasks"]]
+            split = dict(placed)
+            same_work = [(a, b) for a in tasks for b in tasks if a < b and (
+                (tasks[a]["parent_id"] and tasks[a]["parent_id"] == tasks[b]["parent_id"])
+                or tasks[a]["parent_id"] == b or tasks[b]["parent_id"] == a
+                or tasks[a]["branch"] == tasks[b]["branch"])]
+            same_work += [(a, b) for a, b, kind in links]
+            for log_a in tasks:
+                said = sessions[log_a][0].request if sessions[log_a] else ""
+                same_work += [(log_a, f"t{int(k):04d}") for k in re.findall(r"DEMO-(\d+)", said)]
+            with self.subTest(case=case):
+                self.assertEqual(len(placed), len(split), "a task sits in two cases")
+                crossed = [(a, b) for a, b in same_work if a in split and b in split and split[a] != split[b]]
+                self.assertEqual(crossed, [])
+
+    def test_the_same_records_give_the_same_draw_in_any_order(self):
+        rng = random.Random(self.SEED)
+        study = {**STUDY, "development": 4, "main": 10}
+        for case in range(self.CASES):
+            tasks, sessions, links = self.related_work(rng)
+            first = population.sample(tasks, sessions, study, links=links)
+            shuffled = rng.sample(sorted(tasks), len(tasks))
+            again = population.sample({i: tasks[i] for i in shuffled}, {i: sessions[i] for i in shuffled},
+                                      study, links=rng.sample(links, len(links)))
+            with self.subTest(case=case):
+                self.assertEqual(again, first)
+
+    def test_main_weights_add_up_to_the_families_they_stand_for(self):
+        strata = [("a", "short"), ("b", "short"), ("c", "long"), ("d", "long")]
+        for counts in itertools.product(range(9), repeat=len(strata)):
+            pool = {f"{label}{n}": {"project": label[0], "difficulty": label[1]}
+                    for label, count in zip(strata, counts) for n in range(count)}
+            for size in range(1, len(pool) + 1):
+                chosen, reserve = population.draw(pool, size, "replay-1")
+                drawn = [family for family, _, _ in chosen]
+                kept = [family for families in reserve.values() for family in families]
+                if (len(drawn), sorted(drawn + kept)) != (size, sorted(pool)) or \
+                        round(sum(weight for _, _, weight in chosen), 6) != len(pool):
+                    self.fail(f"strata {counts}, draw {size}: {chosen}")
+
+    def test_an_entry_reads_back_as_written_until_it_expires_and_never_after(self):
+        rng = random.Random(self.SEED)
+        clock = [1_798_000_000.0]
+        vault = stores.Store(self.temp / "store", PASSPHRASE, now=lambda: clock[0],
+                             backup_exclusion=lambda root: None)
+
+        def value(depth):
+            if depth < 2 and rng.random() < 0.4:
+                return {f"k{i}": value(depth + 1) for i in range(rng.randrange(4))}
+            text = "".join(rng.choice('ab \n"\\{}é中\0') for _ in range(rng.randrange(40)))
+            return rng.choice([text, rng.randrange(-10 ** 12, 10 ** 12), True, None, [text, text]])
+
+        for case in range(40):
+            written, days = {"v": value(0)}, rng.randrange(1, 31)
+            start = clock[0]
+            vault.put("input", f"a{case}", written, days=days)
+            clock[0] = start + rng.randrange(days * 86400)
+            with self.subTest(case=case, days=days):
+                self.assertEqual(vault.get("input", f"a{case}"), written)
+                clock[0] = start + days * 86400 + rng.randrange(86400)
+                self.assertIsNone(vault.get("input", f"a{case}"))
+                clock[0] = start
+                self.assertIsNone(vault.get("input", f"a{case}"))
 
 
 class Sampling(Temp):

@@ -50,7 +50,8 @@ whether it succeeded or not. Twenty families (and any passed with `--development
 for tuning. A family that names one of those tasks, or is linked to one, cannot be a test case.
 Other task links and key mentions do not merge families: followed that way, unrelated work chains
 into one. The test families are then drawn in proportion to project and request length, with the
-weight each one stands for. The same inputs and seed give the same roster. A draw that cannot be
+weight each one stands for. Groups too small to be drawn from are merged, so the weights always add
+up to the eligible families. The same inputs and seed give the same roster. A draw that cannot be
 filled says "not enough independent cases"; it is never filled with repeats.
 
 ## What a case must pass

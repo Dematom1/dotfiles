@@ -100,9 +100,11 @@ class Union:
         return item
 
     def join(self, a, b):
-        if a in self.up and b in self.up:
-            a, b = self.root(a), self.root(b)
-            self.up[max(a, b)] = min(a, b)
+        # Either end may be a task outside the window: two tasks it ties are still one family.
+        for item in (a, b):
+            self.up.setdefault(item, item)
+        a, b = self.root(a), self.root(b)
+        self.up[max(a, b)] = min(a, b)
 
 
 def families(tasks, sessions, links=(), resolutions=None):
@@ -184,22 +186,26 @@ def order(seed, key):
     return hashlib.sha256(f"{seed}\0{key}".encode()).hexdigest()
 
 
-def collapse(pool):
-    """{family: stratum label}: project and difficulty, then difficulty alone, then one rest."""
+def collapse(pool, size):
+    """{family: stratum label}: project and difficulty, then difficulty alone, then one rest.
+    Every stratum ends large enough to draw from: one with no draw would drop out of the weights."""
     labels = {key: (s["project"], s["difficulty"]) for key, s in pool.items()}
     for coarser in (lambda label: ("other", label[1]), lambda label: ("other", "other")):
         sizes = collections.Counter(labels.values())
         labels = {key: coarser(label) if sizes[label] < SMALL else label for key, label in labels.items()}
+    while len(sizes := collections.Counter(labels.values())) > 1 and min(sizes.values()) * size < len(pool):
+        smallest = sorted(sizes, key=lambda label: (sizes[label], label))[:2]
+        labels = {key: ("other", "other") if label in smallest else label for key, label in labels.items()}
     return {key: "/".join(label) for key, label in labels.items()}
 
 
 def draw(pool, size, seed):
     """Proportional allocation by largest remainder: ([(family, stratum, weight)], reserve order)."""
-    labels = collapse(pool)
+    size = min(size, len(pool))
+    labels = collapse(pool, size)
     groups = collections.defaultdict(list)
     for key in sorted(pool, key=lambda key: order(seed, key)):
         groups[labels[key]].append(key)
-    size = min(size, len(pool))
     shares = {label: size * len(keys) / len(pool) for label, keys in groups.items()} if pool else {}
     quota = {label: int(share) for label, share in shares.items()}
     for label in sorted(shares, key=lambda l: (quota[l] - shares[l], order(seed, l)))[:size - sum(quota.values())]:
