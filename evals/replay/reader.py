@@ -41,7 +41,7 @@ def read_tasks(path):
 
 
 def read_links(path):
-    return [(row["from_task_id"], row["to_task_id"])
+    return [(row["from_task_id"], row["to_task_id"], row["type"])
             for row in map(json.loads, filter(str.strip, path.read_text().splitlines()))]
 
 

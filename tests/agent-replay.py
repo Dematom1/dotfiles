@@ -430,20 +430,63 @@ class Sampling(Temp):
 
     def test_related_work_is_one_family(self):
         tasks = self.population(8, n1={"parent_id": "t0000"}, n3={"branch": "b/2"})
-        self.log("t0004", "c4", claude_log("c4", "Goal: redo DEMO-5 " + request(4)))
+        self.log("t0005", "c5", claude_log("c5", request(4)))
         self.log("t0007", "c7", claude_log("c7", request(6) + " again"))
         _, sessions = population.load(tasks, self.sessions)
-        groups, ambiguous = population.families(tasks, sessions)
+        groups, ambiguous, _ = population.families(tasks, sessions)
         self.assertEqual(sorted(groups.values()), [["t0000", "t0001"], ["t0002", "t0003"],
                                                    ["t0004", "t0005"], ["t0006", "t0007"]])
         self.assertEqual(ambiguous, set())
+
+    def test_a_dependency_or_a_named_task_ties_families_without_merging_them(self):
+        tasks = self.population(40)
+        self.log("t0004", "c4", claude_log("c4", "Goal: build on what DEMO-1 reported " + request(4)))
+        _, sessions = population.load(tasks, self.sessions)
+        links = [("t0002", "t0001", "blocks"), ("t0003", "t0005", "replaced-by")]
+        groups, _, references = population.families(tasks, sessions, links)
+        self.assertEqual([m for m in groups.values() if len(m) > 1], [["t0003", "t0005"]])
+        self.assertEqual(references, {("t0004", "t0001"), ("t0002", "t0001")})
+        roster = self.sample(tasks, study={"development": 5, "main": 40}, links=links, development=["t0001"])
+        tested = {i for m in roster["members"] if m["split"] == "test" for i in m["tasks"]}
+        self.assertFalse(tested & {"t0001", "t0002", "t0004"})
+        self.assertEqual(roster["summary"]["excluded_families"], {"refers-to-development": 2})
+
+    def test_a_family_whose_first_task_never_started_replays_the_first_that_did(self):
+        tasks = self.population(30)
+        os.remove(self.sessions / "t0002" / "sessions" / "c2.jsonl")
+        links = [("t0002", "t0003", "replaced-by")]
+        roster = self.sample(tasks, study={"development": 29}, links=links)
+        member = next(m for m in roster["members"] if m["tasks"] == ["t0002", "t0003"])
+        self.assertEqual((member["episode"], member["keys"]), ("t0003", ["DEMO-2", "DEMO-3"]))
+
+    def test_wording_every_request_shares_links_nothing(self):
+        # Dispatch templates end many requests with one passage longer than the task's own words.
+        shared = (" keep the gate green and report what you ran with the exact results you saw there then "
+                  "name every step you skipped and why it was skipped before anyone reads the change so a "
+                  "stranger can follow it from the first line to the last without asking what was meant "
+                  "and leave the default branch alone until the person who owns it has said to merge")
+        tasks = self.population(30)
+        for n in range(30):
+            self.log(f"t{n:04d}", f"c{n}", claude_log(f"c{n}", request(n) + shared))
+        _, sessions = population.load(tasks, self.sessions)
+        groups, ambiguous, _ = population.families(tasks, sessions)
+        self.assertEqual((len(groups), ambiguous), (30, set()))
+
+    def test_one_request_sent_many_times_stays_one_family(self):
+        # Past the template threshold no wording is compared, and repeats must not become separate cases.
+        tasks = self.population(30)
+        for n in range(25):
+            self.log(f"t{n:04d}", f"c{n}", claude_log(f"c{n}", request(0)))
+        _, sessions = population.load(tasks, self.sessions)
+        groups, _, _ = population.families(tasks, sessions)
+        self.assertEqual(sorted(map(len, groups.values())), [1, 1, 1, 1, 1, 25])
 
     def test_a_doubtful_link_is_left_out_until_someone_decides(self):
         tasks = self.population(3)
         self.log("t0001", "c1", claude_log("c1", " ".join(request(0).split()[:14] + request(1).split()[:6])))
         _, sessions = population.load(tasks, self.sessions)
         self.assertEqual(population.families(tasks, sessions)[1], {"t0000", "t0001"})
-        groups, ambiguous = population.families(tasks, sessions, resolutions={"t0000 t0001": "different"})
+        groups, ambiguous, _ = population.families(tasks, sessions, resolutions={"t0000 t0001": "different"})
         self.assertEqual((len(groups), ambiguous), (3, set()))
 
     def test_the_draw_repeats_splits_by_family_and_reports_what_is_short(self):

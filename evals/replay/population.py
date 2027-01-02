@@ -13,6 +13,12 @@ import reader
 SHINGLE = 5
 SAME = 0.6        # requests this alike are one family
 AMBIGUOUS = 0.35  # from here up to SAME a person decides, or both families are left out
+# Wording found in more requests than this is a template's, not the task's. Compared as the task's
+# own, it made a quarter of a million doubtful pairs out of 2,000 real requests.
+COMMON = 20
+# The one task link that means the same work. Following the others, or every task key a request
+# names, chains unrelated tasks: thousands of real ones became a single family.
+SAME_WORK = {"replaced-by"}
 SMALL = 5         # a stratum with fewer families is collapsed before drawing
 SHARED_BRANCHES = {None, "", "main", "master"}
 
@@ -24,6 +30,16 @@ def load(tasks, root, since=None, until=None):
     sessions = {task_id: [reader.read_session(path, task_id) for path in reader.session_files(root, task_id)]
                 for task_id in chosen}
     return chosen, sessions
+
+
+def opening(members, sessions):
+    """A family's first task that was ever worked on, with its first session: one never started
+    has no request to replay and no answer to leak."""
+    for task_id in members:
+        first = episode(sessions[task_id])
+        if first:
+            return task_id, first
+    return members[0], None
 
 
 def episode(sessions):
@@ -90,12 +106,14 @@ class Union:
 
 
 def families(tasks, sessions, links=(), resolutions=None):
-    """({family key: [task ids, oldest first]}, {family keys left out as ambiguous}).
+    """({family key: [task ids, oldest first]}, {family keys left out as ambiguous},
+    {(family, family)} that refer to each other without being one piece of work).
     resolutions: {"<task id> <task id>": "same" or "different"}, the person's calls."""
     resolutions = resolutions or {}
     union = Union(tasks)
     keys = {task["key"]: task_id for task_id, task in tasks.items() if task.get("key")}
-    branches, issues, grams = {}, {}, {}
+    branches, issues, texts, grams = {}, {}, {}, {}
+    refers = []
     for task_id, task in tasks.items():
         if task.get("parent_id"):
             union.join(task_id, task["parent_id"])
@@ -106,13 +124,21 @@ def families(tasks, sessions, links=(), resolutions=None):
         request = first.request if first else ""
         for key in re.findall(r"\b[A-Z][A-Z0-9]{1,7}-\d+\b", request):
             if key in keys:
-                union.join(task_id, keys[key])
+                refers.append((task_id, keys[key]))
         for number in re.findall(r"(?<![\w&])#(\d+)\b", request):
             union.join(task_id, issues.setdefault((task.get("project_key"), number), task_id))
+        said = " ".join(privacy.words(request))
+        if said:
+            union.join(task_id, texts.setdefault(said, task_id))
         grams[task_id] = privacy.shingles(request, SHINGLE)
-    for a, b in links:
-        union.join(a, b)
+    for a, b, kind in links:
+        if kind in SAME_WORK:
+            union.join(a, b)
+        else:
+            refers.append((a, b))
 
+    seen = collections.Counter(gram for own in grams.values() for gram in own)
+    grams = {task_id: {g for g in own if seen[g] <= COMMON} for task_id, own in grams.items()}
     index, unsure = collections.defaultdict(list), []
     for task_id in sorted(tasks):
         shared = collections.Counter(other for gram in grams[task_id] for other in index[gram])
@@ -135,7 +161,9 @@ def families(tasks, sessions, links=(), resolutions=None):
     for members in groups.values():
         members.sort(key=lambda i: (tasks[i]["created_at"], i))
     ambiguous = {union.root(i) for a, b in unsure if union.root(a) != union.root(b) for i in (a, b)}
-    return dict(groups), ambiguous
+    references = {(union.root(a), union.root(b)) for a, b in refers
+                  if a in union.up and b in union.up and union.root(a) != union.root(b)}
+    return dict(groups), ambiguous, references
 
 
 def strata_of(task, session):
@@ -186,13 +214,13 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
     """The roster. labels: {task id: relevance}, set before any outcome is seen. development:
     task ids already inspected, whose families can only be development."""
     labels = labels or {}
-    groups, ambiguous = families(tasks, sessions, links, resolutions)
-    frame, excluded, strata, relevance = {}, collections.Counter(), {}, {}
+    groups, ambiguous, references = families(tasks, sessions, links, resolutions)
+    frame, excluded, strata, relevance, opened = {}, collections.Counter(), {}, {}, {}
     inspected = {family for family, members in groups.items() if set(members) & set(development)}
     for family, members in groups.items():
-        first = episode(sessions[members[0]])
-        strata[family] = strata_of(tasks[members[0]], first)
-        relevance[family] = labels.get(members[0], "unknown")
+        opened[family], first = opening(members, sessions)
+        strata[family] = strata_of(tasks[opened[family]], first)
+        relevance[family] = labels.get(opened[family], "unknown")
         why = "ambiguous-link" if family in ambiguous else screen(first)
         if why:
             excluded[why] += 1
@@ -205,7 +233,12 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
     picked = sorted((f for f in frame if relevance[f] == "unrelated"), key=lambda f: order(seed, f))[:size // 2]
     picked += sorted((f for f in frame if relevance[f] == "relevant"), key=lambda f: order(seed, f))[:size - len(picked)]
     picked += sorted((f for f in frame if f not in picked), key=lambda f: order(seed, f))[:size - len(picked)]
-    rest = {f: s for f, s in frame.items() if f not in picked}
+    # A test family that refers to tuned work, or is referred to by it, would not be unseen.
+    tuned = set(picked) | inspected
+    tied = {b for a, b in references if a in tuned} | {a for a, b in references if b in tuned}
+    rest = {f: s for f, s in frame.items() if f not in tuned and f not in tied}
+    if tied & set(frame) - tuned:
+        excluded["refers-to-development"] = len(tied & set(frame) - tuned)
 
     primary = rest if study["population"] == "mix" else {f: s for f, s in rest.items() if relevance[f] == "relevant"}
     main, reserve = draw(primary, study["main"], seed)
@@ -226,7 +259,7 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
     for member in members:
         family = member["family"]
         member.update(tasks=groups[family], keys=[tasks[i]["key"] for i in groups[family] if tasks[i].get("key")],
-                      episode=groups[family][0], relevance=relevance[family], strata=strata[family])
+                      episode=opened[family], relevance=relevance[family], strata=strata[family])
 
     shortfalls = [
         f"not enough independent cases: {name} has {have} of {need}"

@@ -32,7 +32,7 @@ All of them stay outside the repository.
 | `--tasks` | one JSON object a line: `task_id`, `key`, `project_key`, `parent_id`, `kind`, `status`, `closed_reason`, `branch`, `model`, `provider`, `created_at` (ms). Any other column, such as a title, is refused |
 | `--sessions` | the folder of `<task_id>/sessions/*.jsonl` logs, Infinitary's by default |
 | `--register` | `{task_id: [session ids]}` from the task record; only registered sessions can back a case |
-| `--links` | one `{"from_task_id", "to_task_id"}` a line |
+| `--links` | one `{"from_task_id", "to_task_id", "type"}` a line |
 | `--labels` | `{task_id: "relevant" or "unrelated"}`, set from the request before any outcome is read |
 | `--resolutions` | `{"<task id> <task id>": "same" or "different"}` for doubtful near-duplicates |
 | `--binding` | `{"task_id", "sessions": [...], "relevance", "terms": [private words], "replacements": {...}}` |
@@ -43,10 +43,13 @@ task's registered sessions from `infinitary-task-axi tasks --key <key> --field s
 ## What makes the draw
 
 `study.toml` holds the chosen population and effect size. Tasks are grouped into families by
-parent, link, branch, issue or task reference and near-identical requests; a doubtful pair leaves
-both out until `--resolutions` settles it. Each family gives one episode, its first task, whether
-it succeeded or not. Twenty families (and any passed with `--development`) are set aside for
-tuning, then the test families are drawn in proportion to project and request length, with the
+parent, branch, retry, issue number and identical or near-identical requests; wording that more
+than 20 requests share is a template's and is not compared. A doubtful pair leaves both out until
+`--resolutions` settles it. Each family gives one episode, its first task that was worked on,
+whether it succeeded or not. Twenty families (and any passed with `--development`) are set aside
+for tuning. A family that names one of those tasks, or is linked to one, cannot be a test case.
+Other task links and key mentions do not merge families: followed that way, unrelated work chains
+into one. The test families are then drawn in proportion to project and request length, with the
 weight each one stands for. The same inputs and seed give the same roster. A draw that cannot be
 filled says "not enough independent cases"; it is never filled with repeats.
 
