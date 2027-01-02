@@ -19,7 +19,8 @@ MAX_LINE = 1 << 20
 PRIVATE_COMMAND = re.compile(
     r"(?:^|[;&|(\n`]|\s--\s|\s-[a-z]*c\s+[\"']|\b(?:ssh|(?:docker|podman|kubectl)\s+exec)\b[^;&|\n]*?\s[\"']?)\s*"
     r"(?:(?:sudo|rtk|env|exec|nohup|time|xargs|command|nice|timeout\s+\S+)(?:\s+-\S+(?:\s+[^-\s]\S*)??)*\s+"
-    r"|[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*"
+    # Atomic: a value that can be read two ways doubles the search time with every assignment.
+    r"|[A-Za-z_]\w*=(?>(?:\"[^\"]*\"|'[^']*'|[^\s\"'])*)\s+)*"
     r"(?:[^\s;&|\"'=]*/)?"
     r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|pg-axi|psql)(?![\w./-])")
 # A shell command that prints or copies a file that can hold values.

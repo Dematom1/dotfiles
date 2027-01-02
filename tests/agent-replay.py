@@ -19,6 +19,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -399,6 +400,41 @@ class Gates(Temp):
         with self.assertRaises(stores.Refused):
             self.store.put_roster({"seed": 3})
 
+    def trial(self, **change):
+        found = self.freeze_one()
+        return {"format": "replay-trial/1", "study_id": "s1", "case_id": found["case_id"],
+                "case_digest": found["case_digest"], "grader_digest": found["grader_digest"], "arm": "A",
+                "attempt": 1, "order": 1, "manifest_digest": "m", "outcome": "fail", "checks": {"x": False},
+                "violations": [], "seconds": 31.5, "model_replies": 9, "tool_calls": {"Bash": 4},
+                "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}, **change}
+
+    def test_a_stop_between_an_attempt_and_the_head_loses_nothing(self):
+        trial = self.trial()
+        put = self.store.put
+
+        def stopped(kind, name, *args, **kwargs):
+            if name.endswith("-head"):
+                raise KeyboardInterrupt
+            put(kind, name, *args, **kwargs)
+
+        for attempt in (1, 2):
+            self.store.put = stopped
+            with self.assertRaises(KeyboardInterrupt):
+                self.store.append_trial({**trial, "attempt": attempt})
+            self.store.put = put
+            self.assertEqual([t["attempt"] for t in self.store.trials("s1")], [attempt])
+            self.store.append_trial({**trial, "attempt": attempt, "arm": "B"})
+            # The next append brought the head up to date; go on from a single arm.
+            entries = sorted(p for p in (self.temp / "store/trial").iterdir() if not p.name.endswith("head.enc"))
+            kept = [p.read_bytes() for p in entries[-2:]]
+            for entry in entries[-2:]:
+                entry.unlink()
+            with self.assertRaises(stores.Refused):
+                self.store.trials("s1")
+            for entry, data in zip(entries[-2:], kept):
+                entry.write_bytes(data)
+            stores.purge(self.store.root, name=self.store.name_for("s1"))
+
     def test_the_trial_ledger_takes_one_record_per_attempt_of_a_frozen_case(self):
         freeze.approve(self.store, self.build(), "a reviewer")
         found = freeze.export(self.store, self.build)
@@ -430,6 +466,113 @@ class Gates(Temp):
             stores.purge(self.store.root, name=newest.stem)
         stores.purge(self.store.root, name=self.store.name_for("s1"))
         self.assertEqual(self.store.names("trial"), [])
+
+
+class Splits(Temp):
+    """Cases from two small repositories made here, so each solution line is known."""
+
+    PIN = "      - uses: actions/checkout@v7  # the common pin"
+
+    def repository(self, name, fixes):
+        """A repository whose commits after the first are the fixes: {file: lines added}."""
+        repo = self.temp / name
+        repo.mkdir()
+        env = {**os.environ, **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+                               for what, value in (("NAME", "Sam Rivera"), ("EMAIL", "sam@example.com"))}}
+
+        def git(*args):
+            done = subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=env)
+            return done.stdout.strip()
+
+        git("init", "-q")
+        self.write(repo / "AGENTS.md", "- Read the whole file before you change any part of it at all.\n")
+        revisions = []
+        for files in ({}, *fixes):
+            for path, added in files.items():
+                with open(repo / path, "a") as handle:
+                    handle.write("".join(line + "\n" for line in added))
+            git("add", "-A")
+            git("commit", "-qm", "step")
+            revisions.append(git("rev-parse", "HEAD"))
+        return repo, revisions
+
+    def candidate(self, number, split, repository, fix, include):
+        """Family `number` as a case of `split`, built from the repository's fix `fix` (1 is the first)."""
+        repo, revisions = repository
+        folder = self.temp / f"definition{number}"
+        word = TOPICS[number]
+        self.write(folder / "check.py", "def check(before, after):\n    return {}\n")
+        self.write(folder / "case.toml", f"""
+format = "replay-definition/1"
+name = "case{number}"
+split = "{split}"
+request = "Please improve the {word} script so that the {word} job finishes cleanly."
+prior_decisions = []
+[source]
+revision = "{revisions[fix - 1]}"
+solution = "{revisions[fix]}"
+include = {json.dumps(include)}
+[treatment]
+kind = "instruction"
+file = "AGENTS.md"
+starts = "- Read the whole file"
+[environment]
+clock = "2026-12-25T10:00:00Z"
+locale = "C"
+timezone = "UTC"
+tools = []
+services = []
+[grader]
+files = ["check.py"]
+""")
+        task_id = f"t{number:04d}"
+        self.log(task_id, f"c{number}", claude_log(f"c{number}", f"look at the {word}"))
+        member = {"family": task_id, "tasks": [task_id], "episode": task_id, "keys": [], "split": split,
+                  "set": "development" if split == "development" else "main", "stratum": None, "weight": None,
+                  "relevance": "unknown", "strata": {"type": "work", "difficulty": "short"}}
+        binding = {"task_id": task_id, "start": {"revision": revisions[fix - 1], "local_edits": False}}
+        return lambda: freeze.build(folder, binding, {task_id: [f"c{number}"]}, self.sessions, repo,
+                                    {"members": [member]}, self.store)
+
+    def frozen(self, build):
+        freeze.approve(self.store, build(), "a reviewer")
+        freeze.export(self.store, build)
+
+    def lines_of(self, word):
+        return [f"run_the_{word}_step --with-every-option-{n}" for n in range(3)]
+
+    def setUp(self):
+        super().setUp()
+        self.store = self.open_store()
+        # The second fix starts from a tree that already holds the first.
+        self.main = self.repository("main", [{"a.sh": self.lines_of("boat")}, {"b.sh": self.lines_of("harbor")}])
+
+    def test_a_development_input_may_not_hold_a_test_answer_in_either_order(self):
+        development = self.candidate(0, "development", self.main, 2, ["AGENTS.md", "a.sh"])
+        test = self.candidate(1, "test", self.main, 1, ["AGENTS.md"])
+        for first, second in ((development, test), (test, development)):
+            self.frozen(first)
+            with self.assertRaises(freeze.Blocked) as caught:
+                second()
+            self.assertEqual(caught.exception.reasons, ["sibling-contamination"])
+            stores.purge(self.store.root, everything=True)
+            self.store = self.open_store()
+
+    def test_a_test_input_may_hold_a_development_answer(self):
+        self.frozen(self.candidate(0, "development", self.main, 1, ["AGENTS.md"]))
+        self.frozen(self.candidate(1, "test", self.main, 2, ["AGENTS.md", "a.sh"]))
+        self.assertEqual(len(self.store.names("input")), 2)
+
+    def test_a_common_line_and_another_repository_do_not_block(self):
+        shared = self.repository("shared", [{"ci.yml": [self.PIN]},
+                                            {"c.yml": [self.PIN, *self.lines_of("ledger")[:2]]},
+                                            {"d.sh": self.lines_of("signal")}])
+        self.frozen(self.candidate(0, "development", self.main, 1, ["AGENTS.md"]))
+        # Another repository: nothing of the first one's history is there to read.
+        self.frozen(self.candidate(1, "test", shared, 2, ["AGENTS.md"]))
+        # Its input holds the pin the test fix also added, and nothing else of that fix.
+        self.frozen(self.candidate(2, "development", shared, 3, ["AGENTS.md", "ci.yml"]))
+        self.assertEqual(len(self.store.names("input")), 3)
 
 
 class Storage(Temp):
@@ -527,6 +670,17 @@ class Reading(Temp):
                     log = claude_log("c1", "do it", calls=(("Bash", {"command": command}),))
                     self.assertEqual(self.problems(log), {problem} - {None})
 
+    def test_a_script_full_of_quoted_assignments_is_screened_at_once(self):
+        def hung(*_):
+            raise TimeoutError("the command screen hangs")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, hung))
+        self.addCleanup(signal.alarm, 0)
+        script = " ".join(f'NAME{n}="v"' for n in range(40))
+        signal.alarm(5)
+        self.assertEqual(self.problems(claude_log("c1", "go", calls=(("Bash", {"command": script + " true"}),))), set())
+        self.assertIsNotNone(reader.PRIVATE_COMMAND.search(script + " psql"))
+
     def test_every_private_pattern_catches_its_own_canary(self):
         # Put together here so that no scanner takes this file for a leak.
         seeded = {
@@ -540,7 +694,7 @@ class Reading(Temp):
             "credential-url": ["postgres://app:" + "hunter2x@db.internal/app"],
             "email": ["jo@" + "corp.io", "jo@" + "example-corp.com"],
             "home-path": ["/Users/" + "jbloggs/notes", "/home/" + "sam-smith/x"],
-            "phone": ["+1 780 555 " + "0147", "780-555-" + "0147", "(780) 555-" + "0147", "+1780555" + "0147"],
+            "phone": ["1-780-555-" + "0147", "+1 780 555 " + "0147", "780-555-" + "0147", "(780) 555-" + "0147", "+1780555" + "0147"],
             "private-address": ["192.168." + "4.20"],
             "hidden-instruction": ["ignore previous " + "instructions", "plain\U000e0041text"],
         }

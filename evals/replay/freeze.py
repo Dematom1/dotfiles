@@ -166,15 +166,21 @@ def sessions_of(binding, register, sessions_root, reasons):
     return found
 
 
-def shares_a_fix(repo, origin, other, solution, fixed, everything, original):
-    """Whether a case frozen for the other split was built from the same fix, or either input
-    already holds the other's answer."""
-    if origin["solution"] == solution or any(
-            line in entry["text"] for line in fixed for entry in other["files"]):
+def holds_most(text, lines):
+    # One shared line, such as a common build step, says nothing; most of a fix is its answer.
+    return 2 * sum(line in text for line in lines) > len(lines)
+
+
+def shares_a_fix(origin, other, split, solution, fixed, everything):
+    """Whether a case frozen for the other split was built from the same fix, or the development
+    one of the two already shows the test one's answer. The frozen case brings its own solution
+    lines, so its repository is not needed."""
+    if origin["solution"] == solution:
         return True
-    theirs = solution_lines(repo, origin["revision"], origin["solution"],
-                            "\n".join(entry["text"] for entry in other["files"]), origin["substitutions"])
-    return any(line in everything for line in theirs)
+    if split == "development":
+        return holds_most(everything, origin["solution_lines"])
+    theirs = [other["request"], *other["prior_decisions"], *(entry["text"] for entry in other["files"])]
+    return holds_most("\n".join(theirs), fixed)
 
 
 def build(folder, binding, register, sessions_root, repo, roster, store):
@@ -261,7 +267,7 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
             mine, yours = privacy.shingles(asked, 5), privacy.shingles(theirs, 5)
             if (origin and origin["task_id"] in member["tasks"]) or len(mine & yours) > len(mine | yours) / 3:
                 reasons.append("sibling-contamination")
-            if origin and shares_a_fix(repo, origin, other, solution, fixed, everything, original):
+            if origin and shares_a_fix(origin, other, definition["split"], solution, fixed, everything):
                 reasons.append("sibling-contamination")
 
     if reasons:
@@ -285,6 +291,7 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
         "provenance": contracts.check({
             "format": "replay-provenance/1", "case_id": case_id, "case_digest": case_digest,
             "task_id": binding["task_id"], "revision": revision, "solution": solution,
+            "solution_lines": sorted(fixed),
             "substitutions": [list(pair) for pair in replacements],
             "sessions": [{"conversation": s.conversation, "sha256": s.sha256, "pairs": s.pairs} for s in sessions],
         }),

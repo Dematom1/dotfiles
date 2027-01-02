@@ -198,7 +198,8 @@ class Store:
 
     def trials(self, study_id):
         """Every recorded attempt in order. A removed or altered one breaks the chain, and the head
-        entry says how long the chain is, so the newest cannot vanish unseen either."""
+        entry says how long the chain is, so the newest cannot vanish unseen either. The head is
+        written after its attempt, so a stop in between leaves one chained attempt beyond it."""
         prefix = self.name_for(study_id)
         found, previous = [], ""
         numbered = (n for n in self.names("trial") if n.startswith(prefix + "-") and n != f"{prefix}-head")
@@ -209,7 +210,8 @@ class Store:
             previous = contracts.digest(record)
             found.append(record)
         head = self.get("trial", f"{prefix}-head") or {"count": 0, "last": ""}
-        if head != {"count": len(found), "last": previous}:
+        interrupted = len(found) == head["count"] + 1 and found[-1]["previous"] == head["last"]
+        if head != {"count": len(found), "last": previous} and not interrupted:
             raise Refused("the trial ledger has a gap")
         return found
 

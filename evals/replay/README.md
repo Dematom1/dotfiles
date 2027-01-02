@@ -73,8 +73,9 @@ nothing unless all of these hold:
 - no line of 25 characters or more that the fix added, its commit id, or the checks appear in the
   input;
 - the request and decisions copy no twelve words in a row from what was typed;
-- the family's split matches the definition, and the other split holds no case from the same
-  request, fix or solution lines (this is where shared inputs are checked);
+- the family's split matches the definition, the other split holds no case from the same request
+  or fix, and no development case's input holds most of a test case's solution lines (this is
+  where shared inputs are checked);
 - a review recorded for exactly these bytes of the input and the hidden checks.
 
 A family gives one case, and a frozen case and its hidden checks cannot be replaced.

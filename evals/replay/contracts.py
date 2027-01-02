@@ -23,7 +23,7 @@ SHAPES = {
     # Private: where a case came from. Never given to an agent or a grader.
     "replay-provenance/1": {
         "case_id": str, "case_digest": str, "task_id": str, "sessions": list, "revision": str,
-        "solution": str, "substitutions": list,
+        "solution": str, "solution_lines": list, "substitutions": list,
     },
     # Hidden checks, kept apart from the input.
     "replay-grader/1": {"case_id": str, "case_digest": str, "files": list},

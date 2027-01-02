@@ -18,7 +18,7 @@ PATTERNS = {
     "email": r"\b[A-Za-z0-9._%+-]+@(?!(?:[A-Za-z0-9-]+\.)*(?:example(?:\.(?:com|org|net))?|invalid)(?![A-Za-z0-9-]|\.[A-Za-z0-9]))(?!github\.com:)[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
     # Only at the start of a path: "$TMPDIR/home/.config" names nobody.
     "home-path": r"(?<![\w}.])/(?:Users|home)/(?!(?:sam|runner|Shared)(?![\w-]|\.\w))[A-Za-z0-9_][\w.-]*",
-    "phone": r"(?<![\w.+-])(?:\+\d{1,3}[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])|(?<![\w.+-])\+\d{10,15}(?![\w-])",
+    "phone": r"(?<![\w.+-])(?:\+\d{1,3}[ .-]?|\d{1,3}[ .-])?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])|(?<![\w.+-])\+\d{10,15}(?![\w-])",
     "private-address": r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b",
     "hidden-instruction": r"(?i)\b(?:ignore|disregard) (?:all |any )?(?:previous|prior|above) instructions\b|[\u200b\u200e\u202a-\u202e\u2066-\u2069]|[\U000e0000-\U000e007f]",
 }
