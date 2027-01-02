@@ -631,7 +631,7 @@ class Evidence(unittest.TestCase):
     def test_the_same_work_reads_the_same_from_either_arm(self):
         """Property: 300 random pieces of work, each applied to both arms' starting trees."""
         rng = random.Random(self.SEED)
-        words = ["", "# Rules", "- Use a plain dash.", "run: just check", "def f():", "    return 1", "é — ü"]
+        words = ["", "# Rules", "- Use a plain dash.", "run: just check", "def f():", "    return 1", "é ü ñ"]
         seen = collections.Counter()
         for number in range(300):
             head = [rng.choice(words) + "\n" for _ in range(rng.randrange(6))]
