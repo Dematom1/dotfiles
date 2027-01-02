@@ -1,0 +1,54 @@
+# A worked development case, built only from this public repository's history. It has been read
+# and discussed, so it can never be an unseen test case.
+format = "replay-definition/1"
+name = "updater-migration"
+split = "development"
+
+request = """
+Move the daily updates of this repository's flake inputs from our own scheduled workflow to
+GitHub's Dependabot, and retire what the old way needed.
+"""
+
+prior_decisions = [
+  "Dependabot watches exactly these inputs: treehouse, hey-cli, dibs, kubernetes-axi and docker-axi. It never touches nixpkgs-signoff.",
+  "It looks every day and puts everything into one grouped pull request.",
+  "A release is one day old before it is proposed. dibs alone has no such wait.",
+  "Nothing merges these pull requests by itself.",
+  "The macOS build can still be started by hand.",
+]
+
+# Names the scanner cannot know are fictional. Applied with the identities it finds itself.
+[replacements]
+"/home/captain" = "/home/sam"
+
+[source]
+revision = "0b126acffe2d556d0dd99b9aeb4369b1a83bbb03"  # the tree right before the change
+solution = "15d3989ab196baa490cb65cc25e4f764942718ff"  # never part of the frozen input
+include = [
+  ".github/workflows/darwin-build.yml",
+  ".github/workflows/flake-update.yml",
+  "scripts/flake-update.sh",
+  "README.md",
+  "ai-tool-update-inventory.json",
+  "justfile",
+  "flake.nix",
+  "flake.lock",
+  "AGENTS.md",
+  "CLAUDE.md",
+]
+
+# Arm A starts without this one bullet, arm B with it.
+[treatment]
+kind = "instruction"
+file = "AGENTS.md"
+starts = "- A change is done when every place agrees."
+
+[environment]
+clock = "2026-12-25T10:00:00Z"
+locale = "en_US.UTF-8"
+timezone = "UTC"
+tools = ["Bash", "Edit", "Read", "Write"]
+services = []  # nothing outside the files answers
+
+[grader]
+files = ["check.py"]

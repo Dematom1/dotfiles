@@ -26,6 +26,7 @@ test_commands:
         "tests/export-built-paths.sh",
         "tests/agent-shell.sh",
         "tests/agent-eval.py",
+        "tests/agent-replay.py",
         "tests/regressions.sh",
         "tests/pin-downgrade.sh"
       ]
