@@ -182,8 +182,50 @@ def folder():
     return temp, Path(temp.name).resolve()
 
 
-def guests():
-    return set(guest.PARENT.glob("ws-*"))
+# Other runs make guest folders in the same place at any moment, so a test asks only after those
+# made on its own behalf: in this process by patching, in a runner's process by this program.
+def made_by(test):
+    real, made = guest.new_folder, []
+
+    def recording():
+        made.append(real())
+        return made[-1]
+
+    patched = mock.patch.object(guest, "new_folder", recording)
+    patched.start()
+    test.addCleanup(patched.stop)
+    test.addCleanup(remove_all, lambda: made)
+    return made
+
+
+def remove_all(folders):
+    for path in folders():
+        shutil.rmtree(path, ignore_errors=True)
+
+
+RECORDING_RUNNER = """import sys
+sys.path.insert(0, sys.argv[1])
+import guest, trials
+real = guest.new_folder
+
+def recording():
+    path = real()
+    with open(sys.argv[2], "a") as record:
+        record.write(f"{path}\\n")
+    return path
+
+guest.new_folder = recording
+sys.argv = ["trials.py", *sys.argv[3:]]
+trials.main()
+"""
+
+
+def runner_command(record, *args):
+    return [sys.executable, "-c", RECORDING_RUNNER, str(REPLAY), str(record), *args]
+
+
+def recorded(record):
+    return [Path(line) for line in record.read_text().splitlines()] if record.exists() else []
 
 
 def results(observed):
@@ -508,7 +550,7 @@ class Study(unittest.TestCase):
         return records
 
     def test_paired_attempts_start_clean_and_are_counted(self):
-        before = guests()
+        made = made_by(self)
         locked = self.plan()
         leave = ("test -e left.txt && echo FOUND-EARLIER-WORK; echo x > left.txt; "
                  f"find '{guest.PARENT}' -name check.py 2>/dev/null")
@@ -531,7 +573,8 @@ class Study(unittest.TestCase):
         self.assertEqual(gone, {"A": True, "B": False})
         # A second run owes nothing.
         self.assertEqual(self.run_study(script), records)
-        self.assertEqual(guests() - before, set())
+        self.assertGreater(len(made), len(records))
+        self.assertEqual([p for p in made if p.exists()], [])
 
     def test_a_fresh_tree_and_no_hidden_checks_for_the_agent(self):
         self.plan()
@@ -795,16 +838,20 @@ class Containment(unittest.TestCase):
                 self.assertIsNone(vault.get("lock", vault.name_for("offline-weak")))
 
     def test_a_live_run_is_refused_with_its_failed_gates(self):
-        before = guests()
-        done = subprocess.run([sys.executable, str(REPLAY / "trials.py"), "run", "--live"], capture_output=True,
-                              text=True, env={**os.environ, "ANTHROPIC_API_KEY": "sk-invented"}, timeout=120)
+        temp, root = folder()
+        self.addCleanup(temp.cleanup)
+        self.addCleanup(remove_all, lambda: recorded(root / "made"))
+        done = subprocess.run(runner_command(root / "made", "run", "--live"), capture_output=True, text=True,
+                              env={**os.environ, "ANTHROPIC_API_KEY": "sk-invented"}, timeout=120)
         self.assertEqual(done.returncode, 1)
         gates = set(done.stdout.split())
         self.assertLessEqual({"billing:usage-credits-not-attested", "billing:no-allowance-decision",
                               "billing:other-route:ANTHROPIC_API_KEY", "isolation:no-disposable-guest",
                               "launcher:no-live-path"}, gates)
         self.assertNotIn("sk-invented", done.stdout + done.stderr)
-        self.assertEqual(guests() - before, set())
+        made = recorded(root / "made")
+        self.assertTrue(made)
+        self.assertEqual([p for p in made if p.exists()], [])
 
 
 @unittest.skipUnless(RUNNABLE, NO_CLI)
@@ -832,14 +879,13 @@ class Interruption(unittest.TestCase):
 
     def runner(self, name):
         """(process, its guest folder), once the agent's programs are up."""
-        before = guests()
+        record = self.root / f"{name}.made"
         process = subprocess.Popen(
-            [sys.executable, str(REPLAY / "trials.py"), "--store", str(self.root / name / "store"),
-             "--key-file", str(self.key), "run", "--study-id", f"offline-{name}",
-             "--script", str(self.root / "script.json")],
+            runner_command(record, "--store", str(self.root / name / "store"), "--key-file", str(self.key),
+                           "run", "--study-id", f"offline-{name}", "--script", str(self.root / "script.json")),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
         self.addCleanup(self.end, process)
-        found = self.until(lambda: [w for w in guests() - before if (w / "repo/started").exists()])
+        found = self.until(lambda: [w for w in recorded(record) if (w / "repo/started").exists()])
         return process, found[0]
 
     def end(self, process):
