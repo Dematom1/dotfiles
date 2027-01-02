@@ -206,11 +206,11 @@ def remove_all(folders):
 RECORDING_RUNNER = """import sys
 sys.path.insert(0, sys.argv[1])
 import guest, trials
-real = guest.new_folder
+log, real = sys.argv[2], guest.new_folder
 
 def recording():
     path = real()
-    with open(sys.argv[2], "a") as record:
+    with open(log, "a") as record:
         record.write(f"{path}\\n")
     return path
 
