@@ -62,6 +62,9 @@ pkgs.testers.runNixOSTest {
       useBootLoader = true;
       useEFIBoot = true;
       tpm.enable = true;
+      # A firmware that measures boot, as the server's will; the test default
+      # does not, and Infinitary then reports no TPM.
+      efi.OVMF = (pkgs.OVMF.override { tpmSupport = true; }).fd;
     };
 
     # Updates to try, each built on the system under test.

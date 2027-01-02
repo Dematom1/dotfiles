@@ -780,21 +780,23 @@ in the `linux-server` workflow. A Mac cannot build them.
 
 ### Install
 
-1. In the NixOS 26.05 installer, make a GPT disk with a FAT32 EFI partition
+1. In the firmware setup, turn on the CPU's TPM (fTPM on AMD). Infinitary's
+   Secrets needs it, and `systemd-analyze has-tpm2` must answer `yes`.
+2. In the NixOS 26.05 installer, make a GPT disk with a FAT32 EFI partition
    labelled `ESP` and an ext4 root labelled `nixos`, and mount them at
    `/mnt/boot` and `/mnt`. Encrypting the root is a choice to make now: without
    it, someone holding the whole machine can open what Infinitary's Secrets
    keeps.
-2. Clone this repository and fill in `hosts/server-hardware.nix`: compare with
+3. Clone this repository and fill in `hosts/server-hardware.nix`: compare with
    `nixos-generate-config --root /mnt --show-hardware-config`, add your SSH
    public key, and set `server.hardwareReady = true`.
-3. `sudo nixos-install --flake .#server`, then reboot.
-4. Commit the filled-in file to `main`. Until it is there, the nightly update
+4. `sudo nixos-install --flake .#server`, then reboot.
+5. Commit the filled-in file to `main`. Until it is there, the nightly update
    refuses to install anything.
-5. On the server: `sudo tailscale up`, then clone this repository to
+6. On the server: `sudo tailscale up`, then clone this repository to
    `~/Code/dotfiles` and run `sudo nixos-rebuild switch --flake ~/Code/dotfiles#server`
    once more so the linked files resolve.
-6. Install the agent clients the crew uses, such as Claude Code with its vendor
+7. Install the agent clients the crew uses, such as Claude Code with its vendor
    installer, and sign in to GitHub with `gh auth login`.
 
 ### Move the first mate to it
