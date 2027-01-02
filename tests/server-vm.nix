@@ -137,10 +137,13 @@ pkgs.testers.runNixOSTest {
         assert "/run/current-system/sw/bin/infinitary" in unit, unit
 
     with subtest("the key store Secrets needs works on a computer with no screen"):
-        server.succeed(as_captain(
-            "echo probe | systemd-creds --user encrypt --with-key=tpm2 --name=probe - /tmp/probe.cred"
-            " && systemd-creds --user decrypt --name=probe /tmp/probe.cred - | grep -qx probe"
-        ))
+        server.succeed("systemd-creds has-tpm2 >&2")
+        # Infinitary seals in the person's own scope, with the host key and TPM.
+        status, output = server.execute(as_captain(
+            "echo probe | systemd-creds --user encrypt --with-key=host+tpm2 --name=probe - /tmp/probe.cred"
+            " && systemd-creds --user decrypt --name=probe /tmp/probe.cred -"
+        ) + " 2>&1")
+        assert status == 0 and output.strip().endswith("probe"), output
 
     with subtest("Docker runs a container, under runc and gVisor, published locally only"):
         server.succeed("docker load -i ${image}")
