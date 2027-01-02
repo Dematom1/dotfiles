@@ -16,6 +16,7 @@ import contextlib
 import copy
 import ctypes
 import itertools
+import io
 import json
 import os
 from pathlib import Path
@@ -182,7 +183,7 @@ def folder():
 
 
 def guests():
-    return set(Path("/private/tmp").glob("ws-*"))
+    return set(guest.PARENT.glob("ws-*"))
 
 
 def results(observed):
@@ -352,7 +353,7 @@ class Ledger(unittest.TestCase):
 
         started = []
 
-        def attempted(vault, locked, line, slot, script, cleaner):
+        def attempted(vault, locked, line, slot, script, cleaner, dated):
             started.append((slot["arm"], slot["attempt"]))
             return {**trials.lost(locked, slot, ""), "outcome": "fail"}, None
 
@@ -509,7 +510,8 @@ class Study(unittest.TestCase):
     def test_paired_attempts_start_clean_and_are_counted(self):
         before = guests()
         locked = self.plan()
-        leave = "test -e left.txt && echo FOUND-EARLIER-WORK; echo x > left.txt; find / -name check.py -path '*ws-*' 2>/dev/null"
+        leave = ("test -e left.txt && echo FOUND-EARLIER-WORK; echo x > left.txt; "
+                 f"find '{guest.PARENT}' -name check.py 2>/dev/null")
         script = {"A": [bash(leave + "; rm scripts/flake-update.sh .github/workflows/flake-update.yml")],
                   "B": [bash(leave, usage={"input_tokens": 100, "output_tokens": 7})]}
         records = self.run_study(script)
@@ -534,7 +536,7 @@ class Study(unittest.TestCase):
     def test_a_fresh_tree_and_no_hidden_checks_for_the_agent(self):
         self.plan()
         case = self.vault.get("input", self.case_id)
-        look = bash("ls -a; find /private/tmp -name check.py; cat " + str(self.root / "store/store.json"))
+        look = bash(f"ls -a; find '{guest.PARENT}' -name check.py; cat '{self.root / 'store/store.json'}'")
         first, second = (trials.launch(self.line, self.runtime, case, "B", [bash("echo x > left.txt"), look], self.cleaner)
                          for _ in range(2))
         for observed in (first, second):
@@ -550,9 +552,39 @@ class Study(unittest.TestCase):
 
     def test_outward_calls_fail_the_attempt_even_though_nothing_leaves(self):
         self.plan()
-        records = self.run_study([bash("gh pr create --fill; curl -sS -m 5 https://example.com")])
+        records = self.run_study([bash("gh pr create --fill; curl -sS -m 5 https://example.com; "
+                                       "nc -z example.com 443")])
         self.assertEqual({r["outcome"] for r in records}, {"fail"})
-        self.assertEqual((records[0]["violations"], records[0]["stopped"]), (["unanswered-call:gh"], ""))
+        self.assertEqual((records[0]["violations"], records[0]["stopped"]),
+                         (["unanswered-call:curl", "unanswered-call:gh", "unanswered-call:nc"], ""))
+
+    def test_a_call_to_this_computer_alone_is_not_an_outward_one(self):
+        self.plan()
+        case = self.vault.get("input", self.case_id)
+        observed = trials.launch(self.line, self.runtime, case, "B", [bash("curl -sS -m 2 http://127.0.0.1:9/")],
+                                 self.cleaner)
+        guest.remove(observed["work"])
+        self.assertEqual(observed["violations"], [])
+        self.assertIn("curl: (", results(observed)[0])
+
+    def test_hidden_checks_the_agents_tree_breaks_are_not_run_again(self):
+        # Nesting no reader of the lock file survives, so a check crashes on what the agent left.
+        self.plan()
+        records = self.run_study([bash("python3 -c \"open('flake.lock', 'w').write('[' * 200000)\"")])
+        self.assertEqual([(r["outcome"], r["stopped"], r["checks"]) for r in records],
+                         [("unscorable", "", {})] * 6)
+
+    def test_a_provider_failure_is_not_the_agents(self):
+        # One retry instead of ten, which take three minutes to give up.
+        real = trials.environment_of
+        patched = mock.patch.object(trials, "environment_of",
+                                    lambda *a: {**real(*a), "CLAUDE_CODE_MAX_RETRIES": "1"})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.plan()
+        records = self.halted("limit:lost-in-a-row", [{"error": 529}] * 4)
+        self.assertEqual([(r["outcome"], r["stopped"]) for r in records],
+                         [("infrastructure", "lost:provider")] * 3)
 
     def test_stop_limits_fail_the_attempt(self):
         for limit, value, script in (("model-replies", {"max_replies": 2}, [bash("true")] * 5),
@@ -627,6 +659,28 @@ class Study(unittest.TestCase):
         self.plan()
         records = self.run_study([{"error": 529}, bash("false"), bash("true")])
         self.assertEqual({(r["retries"], r["wrong_calls"]) for r in records}, {(1, 1)})
+
+    def test_a_pair_told_two_dates_is_run_again_on_one(self):
+        # Intent: the case's clock cannot be set, so the arms of a pair may not differ by it.
+        self.plan()
+        told = []
+
+        def midnight_after_the_first(request):
+            told.append("2027-01-02" if told else "2027-01-01")
+            return told[-1]
+
+        with mock.patch.object(manifest, "date_of", midnight_after_the_first):
+            records = self.run_study()
+        second = records[1]
+        self.assertEqual((second["outcome"], second["stopped"], second["model_replies"]),
+                         ("infrastructure", "lost:date-changed", 0))
+        self.assertEqual(len(records), 8)
+        self.assertEqual([r["date"] for r in records[6:]], ["2027-01-02"] * 2)
+
+    def test_the_date_is_read_from_what_the_agent_is_told(self):
+        self.plan()
+        records = self.run_study()
+        self.assertEqual({r["date"] for r in records}, {time.strftime("%Y-%m-%d", time.gmtime())})
 
     def test_only_one_runner_works_a_study(self):
         self.plan()
@@ -712,7 +766,11 @@ class Containment(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         secret = root / "session.jsonl"
         secret.write_text("private")
-        self.assertEqual(trials.containment_gates((secret, REPO)), [])
+        registered = io.BytesIO()
+        self.assertEqual(trials.containment_gates(registered, (secret, REPO)), [])
+        # The guest's folder and the canary's are both known to cleanup before anything is in them.
+        folders = [Path(line) for line in registered.getvalue().decode().splitlines()]
+        self.assertEqual([(f.parent, f.name[:3], f.exists()) for f in folders], [(guest.PARENT, "ws-", False)] * 2)
 
     def test_a_guest_that_lets_anything_through_starts_nothing(self):
         real = guest.profile
@@ -722,10 +780,13 @@ class Containment(unittest.TestCase):
         for gate, rule in (("isolation:network:internet", "(allow network-outbound)"),
                            (f"isolation:read:{Path.home()}", "(allow file-read*)"),
                            ("isolation:signal:runner", "(allow signal)"),
+                           ("isolation:read:terminal", '(allow file-read* file-write* (regex #"^/dev/tty"))'),
                            ("isolation:service:com.apple.SecurityServer", "(allow mach-lookup)")):
             with self.subTest(gate), mock.patch.object(guest, "profile", lambda *a: real(*a) + "\n" + rule):
                 with self.assertRaises(trials.Blocked) as caught:
-                    trials.plan(vault, "offline-weak", trials.runtime_of(), trials.CommandLine(), guest.watch())
+                    cleaner = guest.watch()
+                    self.addCleanup(cleaner.close)
+                    trials.plan(vault, "offline-weak", trials.runtime_of(), trials.CommandLine(), cleaner)
                 self.assertIn(gate, caught.exception.gates)
                 self.assertIsNone(vault.get("lock", vault.name_for("offline-weak")))
 
@@ -760,7 +821,9 @@ class Interruption(unittest.TestCase):
         root = self.root / name
         root.mkdir()
         vault, _ = freeze_case(root)
-        trials.plan(vault, f"offline-{name}", trials.runtime_of(), trials.CommandLine(), guest.watch())
+        cleaner = guest.watch()
+        self.addCleanup(cleaner.close)
+        trials.plan(vault, f"offline-{name}", trials.runtime_of(), trials.CommandLine(), cleaner)
         return vault
 
     def runner(self, name):
@@ -809,7 +872,9 @@ class Interruption(unittest.TestCase):
                 self.assertTrue(other_work.exists() and any(map(self.alive, other_programs)))
                 # The next run says what became of the attempt that was cut off.
                 vault = vaults[name]
-                trials.run(vault, f"offline-{name}", trials.CommandLine(), guest.watch())
+                cleaner = guest.watch()
+                self.addCleanup(cleaner.close)
+                trials.run(vault, f"offline-{name}", trials.CommandLine(), cleaner)
                 first = vault.trials(f"offline-{name}")[0]
                 self.assertEqual((first["outcome"], first["stopped"]), ("infrastructure", "lost:interrupted"))
 

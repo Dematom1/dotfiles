@@ -121,9 +121,9 @@ def block_of(text, starts):
 
 def bundle(folder, spec, key, reasons):
     """The files of a skill or server, read from the definition's own folder."""
-    root = folder / str(spec.get(key, "\0"))
+    root = folder / str(spec.get(key, ""))
     found = []
-    inside = root.resolve().is_relative_to(folder.resolve()) and root.exists()
+    inside = key in spec and root.resolve().is_relative_to(folder.resolve()) and root.exists()
     for path in sorted(root.rglob("*") if inside and root.is_dir() else [root] if inside else []):
         if path.is_symlink():
             reasons.append("symlink-escape")

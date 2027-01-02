@@ -49,8 +49,8 @@ SHAPES = {
 OPTIONAL = {
     # stopped: why an attempt ended early ("" when it did not); violations holds only what the
     # agent did. retries: requests the command line sent again. wrong_calls: tool calls that
-    # returned an error.
-    "replay-trial/1": {"stopped": str, "retries": int, "wrong_calls": int},
+    # returned an error. date: the calendar date the agent was told.
+    "replay-trial/1": {"stopped": str, "retries": int, "wrong_calls": int, "date": str},
 }
 
 

@@ -290,6 +290,23 @@ class Gates(Temp):
         self.binding["terms"] = ["treehouse"]
         self.blocked("privacy:identity")
 
+    def test_a_capability_treatment_names_its_files_and_they_are_screened(self):
+        # Intent: a skill, program or server is part of the case, so it passes the same screens.
+        for treatment, key, path in (('kind = "skill"\nname = "release-check"', 'folder = "skill"', "skill/SKILL.md"),
+                                     ('kind = "tool"\nprogram = "ledger-lint"', 'file = "ledger-lint"', "ledger-lint"),
+                                     ('kind = "mcp"\nname = "notes"\ncommand = ["python3"]', 'folder = "server"',
+                                      "server/notes.py")):
+            for reason, named, text in (("treatment-missing", "", "harmless"),
+                                        ("privacy:", key, "write to jo.bloggs@corp.io"),
+                                        ("privacy:", key, "the token is ghp_" + "a1B2" * 9)):
+                with self.subTest(treatment=treatment, text=text):
+                    self.setUp()
+                    self.write(self.definition / path, text + "\n")
+                    case = self.definition / "case.toml"
+                    head, _, tail = case.read_text().partition("[treatment]")
+                    case.write_text(f"{head}[treatment]\n{treatment}\n{named}\n\n{tail[tail.index('[environment]'):]}")
+                    self.blocked(reason)
+
     def test_missing_inputs(self):
         defects = {
             "missing-input:gone.md": lambda: self.change('"CLAUDE.md",', '"CLAUDE.md", "gone.md",'),

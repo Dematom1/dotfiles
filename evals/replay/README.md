@@ -118,7 +118,9 @@ every frozen one, and needs the roster from `sample`.
   environment, sandbox rules and the command line's own digest, that is the arm's manifest. B
   must hold the treated thing once, A not at all, and nothing else may differ. An attempt whose
   first request differs from the locked one is refused before it is answered. Date, folder and
-  the fixture's commit id are the only things taken out before comparing.
+  the fixture's commit id are the only things taken out before comparing. The second arm of a
+  pair is also held to the date the first was told: past midnight it is not answered, and the
+  pair is run again.
 - **Lock.** `plan` then writes the record `replay lock` writes (see [Locking](#locking)) with both
   manifest digests, so the study cannot be locked again differently.
 - **Order.** `pilot_attempts` pairs per case. A case's pairs alternate which arm goes first, half
@@ -127,16 +129,20 @@ every frozen one, and needs the roster from `sample`.
 - **Reset.** Every attempt gets a new folder built from the frozen case, with its own home and a
   local git remote, deleted afterwards.
 - **Guest.** The command line and everything it starts run in a macOS sandbox that allows
-  nothing unlisted: it writes only in that folder, reads only that folder and system software,
-  and reaches only the stand-in. Before each attempt a probe inside it tries to get out, and
-  anything it reaches blocks the start. Outward programs such as `gh` answer from the case's
-  `environment.services` (entries as in the failure eval); a call none of them answers fails the
-  attempt.
+  nothing unlisted: it writes only in that folder, reads files only in that folder and in system
+  software (no terminals), and reaches only the stand-in. Before each attempt a probe inside it
+  tries some of the ways out, and anything it reaches blocks the start; what no rule closes is
+  under [Limits](#limits). The folder is in the account's own temporary folder. Outward programs
+  such as `gh` answer from the case's `environment.services` (entries as in the failure eval); a
+  call none of them answers fails the attempt, as does `curl`, `nc`, `wget` and the like called
+  for an address other than this computer's.
 - **Hidden checks** run after the agent's programs are stopped, in a second sandbox with no
-  network.
+  network. Checks that crash or hang on what the agent left make the attempt `unscorable`, or
+  `fail` if it also broke a limit or a rule; it is not run again.
 - **Limits and losses** are in `runtime.toml`. Reaching a reply, tool or time limit is a failure.
-  A lost attempt (the command line or a check died, or the runner was ended) is recorded as
-  `infrastructure` and its pair is run again once, as attempt `planned + number`; the originals
+  A lost attempt (the command line died, the checks' sandbox never started, the provider failed
+  with a server, sign-in or rate error, the date changed within a pair, or the runner was ended)
+  is recorded as `infrastructure` and its pair is run again once, as attempt `planned + number`; the originals
   stay. Why an attempt ended early is its `stopped`; `violations` holds only what the agent did. Another model, a changed command line, runner, case or setting, or a program that
   survives its attempt stops the study for good. An attempt the study started is never dropped
   from its ledger.
@@ -216,10 +222,13 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 ## Limits
 
 - The guest shares the host's kernel. It is enough for a scripted stand-in, not for a model's
-  own choices.
-- A network attempt that names no stand-in program, such as `curl`, is blocked but not counted
-  as a violation. Neither is a call to `security`, which the command line makes itself.
-- The case's clock is not applied: the command line takes today's date from the computer.
+  own choices. It can read the arguments and environment variables of your other programs, where
+  keys often sit. Nothing can leave an offline guest; a live one would need a disposable machine.
+- A network attempt made by a script of the agent's own, or by a system program named by its
+  full path, is blocked but not counted as a violation. Neither is a call to `security`, which
+  the command line makes itself.
+- The case's clock is not applied: the command line and the shell take the date from the
+  computer, and the command line's date setting had no effect when tried.
 - The scanner knows shapes and the terms it is told. It does not understand meaning, which is why
   a person reviews every case.
 - The draw does not link families by shared input files; export only blocks a shared answer.

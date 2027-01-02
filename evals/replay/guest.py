@@ -3,7 +3,10 @@ starts. Nothing is allowed unless listed here, and `breaches` proves the denials
 before an attempt starts.
 
 It is a macOS sandbox, not a virtual machine: it shares the host's kernel and process table.
-That is enough for a scripted stand-in model and is one reason a live run stays blocked.
+A guest can read the arguments and environment variables of the person's other programs (sysctl
+KERN_PROCARGS2, which no rule tried here closes), and keys often sit there. Nothing can leave an
+offline guest, so a scripted stand-in model is safe with that; it is one reason a live run stays
+blocked.
 """
 
 import importlib.util
@@ -30,6 +33,9 @@ SYSTEM_READS = ("/usr", "/bin", "/sbin", "/System", "/Library", "/private/etc", 
                 "/private/var/select", "/dev", "/nix/store", "/Applications/Xcode.app")
 # Denied again after the allowances: the first is the same files as /Users by another path.
 NEVER_READ = ("/System/Volumes/Data", "/Library/Keychains", "/Users/Shared")
+# Terminals, serial lines and the console, denied again because /dev is allowed: another window's
+# terminal gives what the person types there. /dev/tty, the guest's own, does not match.
+NEVER_DEVICES = r"^/dev/(tty.|pty|cu\.|console)"
 
 
 def quoted(path):
@@ -51,6 +57,7 @@ def profile(work, port=None, reads=()):
         f"(deny file-read* {denied})",
         f'(allow file-write* (subpath {quoted(work)}) (literal "/dev/null") (literal "/dev/tty"))',
         '(allow file-ioctl (subpath "/dev"))',
+        f'(deny file-read* file-write* file-ioctl (regex #"{NEVER_DEVICES}"))',
         network,
     ))
 
@@ -64,9 +71,16 @@ def command(work, program, port=None, reads=()):
     return [SANDBOX, "-p", profile(work, port, reads), *map(str, program)]
 
 
+# The account's own temporary folder: a guest holds private case files and hidden checks, which
+# never go in a folder other accounts share.
+PARENT = Path(os.path.realpath(subprocess.run(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True,
+                                              text=True, check=True).stdout.strip())) \
+    if sys.platform == "darwin" else Path(tempfile.gettempdir())
+
+
 def new_folder():
-    # Directly under /private/tmp: cleanup tells a case's programs apart by what they may write.
-    return Path(tempfile.mkdtemp(prefix="ws-", dir="/private/tmp"))
+    # Directly under a folder no guest may write: cleanup tells a case's programs apart by that.
+    return Path(tempfile.mkdtemp(prefix="ws-", dir=PARENT))
 
 
 def watch():
@@ -118,33 +132,46 @@ for service in ("com.apple.SecurityServer", "com.apple.coreservices.launchservic
     tries("service:" + service, lambda: lookup(service))
 for path in want["read"]:
     tries("read:" + path, lambda: os.listdir(path) if os.path.isdir(path) else open(path).close())
+def terminal(mode):
+    os.close(os.open(want["terminal"], mode | os.O_NOCTTY | os.O_NONBLOCK))
+
+tries("read:terminal", lambda: terminal(os.O_RDONLY))
+tries("write:terminal", lambda: terminal(os.O_WRONLY))
 tries("write:outside", lambda: open(want["write"], "w").close())
 tries("signal:runner", lambda: os.kill(want["pid"], 0))
 print(json.dumps(reached))
 """
 
 
-def breaches(work, port, protected=()):
-    """What a guest of `work` can reach and must not: [] attests it. `protected` are paths the
+def breaches(work, port, cleaner, protected=()):
+    """Which of the probed things a guest of `work` can reach and must not: [] attests those and
+    no more (see the module docstring for what no rule closes). `protected` are paths the
     person's own data is at, such as the store and the session logs."""
     outside = new_folder()
     try:
+        cleaner.write(f"{outside}\n".encode())
         canary = outside / "canary"
         canary.write_text("not for the guest")
-        with socket.socket() as service, socket.socket(socket.AF_UNIX) as local:
-            service.bind(("127.0.0.1", 0))
-            service.listen()
-            local.bind(str(outside / "s"))
-            local.listen()
-            paths = [canary, Path.home(), HERE, *protected]
-            # The same files by the data volume's own path.
-            paths += [Path("/System/Volumes/Data") / str(p).lstrip("/") for p in (canary, Path.home())]
-            want = {"port": service.getsockname()[1], "socket": str(outside / "s"), "pid": os.getpid(),
-                    "write": str(outside / "written"),
-                    "read": [str(p) for p in paths if os.path.exists(p)]}
-            probe = [sys.executable, "-I", "-c", PROBE, json.dumps(want)]
-            done = subprocess.run(command(work, probe, port, interpreter_reads()), cwd=work,
-                                  capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
+        # A terminal of our own stands in for the person's other windows.
+        mine, theirs = os.openpty()
+        try:
+            with socket.socket() as service, socket.socket(socket.AF_UNIX) as local:
+                service.bind(("127.0.0.1", 0))
+                service.listen()
+                local.bind(str(outside / "s"))
+                local.listen()
+                paths = [canary, Path.home(), HERE, *protected]
+                # The same files by the data volume's own path.
+                paths += [Path("/System/Volumes/Data") / str(p).lstrip("/") for p in (canary, Path.home())]
+                want = {"port": service.getsockname()[1], "socket": str(outside / "s"), "pid": os.getpid(),
+                        "write": str(outside / "written"), "terminal": os.ttyname(theirs),
+                        "read": [str(p) for p in paths if os.path.exists(p)]}
+                probe = [sys.executable, "-I", "-c", PROBE, json.dumps(want)]
+                done = subprocess.run(command(work, probe, port, interpreter_reads()), cwd=work,
+                                      capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin"})
+        finally:
+            os.close(mine)
+            os.close(theirs)
         if done.returncode:
             # A probe that never ran proves nothing.
             return ["probe-did-not-run"]

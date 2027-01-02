@@ -4,6 +4,7 @@ and nowhere else.
 The request part is what the command line itself sent the local model, so it covers prompts,
 instructions, tool catalog and listings as the model would see them, not as configured."""
 
+import json
 import re
 
 KINDS = ("instruction", "skill", "tool", "mcp")
@@ -26,6 +27,15 @@ def strings(value, change):
     return value
 
 
+DATE = r"(Today's date is )(\d{4}-\d{2}-\d{2})"
+
+
+def date_of(request):
+    """The calendar date the command line told the agent, "" when it told none. It comes from the
+    computer's clock, so the runner holds both arms of a pair to one."""
+    return ",".join(sorted({found[1] for found in re.findall(DATE, json.dumps(request["body"]))}))
+
+
 def normalize(request, work, head):
     """The first request with what legitimately differs between two attempts taken out: the
     folder, ids, cache marks, the calendar date, the billing line that hashes the request, and
@@ -42,7 +52,7 @@ def normalize(request, work, head):
         if isinstance(value, str):
             value = value.replace(str(work), "$WORK").replace(str(work).replace("/", "-"), "$WORK")
             value = re.sub(rf"\b{head[:7]}[0-9a-f]*", "$HEAD", value)
-            return re.sub(r"(Today's date is )\d{4}-\d{2}-\d{2}", r"\1$DATE", value)
+            return re.sub(DATE, r"\1$DATE", value)
         return value
 
     return {**clean(body), "betas": sorted(request["betas"].split(","))}

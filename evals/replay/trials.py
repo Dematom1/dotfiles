@@ -45,6 +45,19 @@ OFFLINE = "offline-"
 MANAGED_SETTINGS = Path("/Library/Application Support/ClaudeCode")
 OTHER_ROUTES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
                 "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN")
+# System programs that dial out. The sandbox stops them all; these record that one was tried.
+NETWORK = ("curl", "nc", "ftp", "sftp", "telnet", "ping", "dig", "host", "nslookup", "whois", "wget")
+# A call that names this computer and no other address goes to the real program.
+OUTWARD = """import json, os, re, sys
+here = r"(^|//|@)(localhost|127[.]0[.]0[.]1|\\[::1\\])($|[:/])"
+words = [word for word in sys.argv[1:] if not word.startswith("-") or "://" in word]
+local = any(re.search(here, w) for w in words) and not any("://" in w and not re.search(here, w) for w in words)
+if local or not words:
+    os.execv(REAL, [REAL, *sys.argv[1:]])
+with open(os.path.join(os.environ["EVAL_STATE"], "calls.jsonl"), "a") as record:
+    record.write(json.dumps({"program": os.path.basename(sys.argv[0]), "args": sys.argv[1:], "answered": False}) + "\\n")
+sys.exit(os.path.basename(sys.argv[0]) + ": the network is unreachable")
+"""
 FLAGS = ("-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--setting-sources",
          "user,project", "--permission-mode", "bypassPermissions", "--no-session-persistence")
 
@@ -109,30 +122,32 @@ def host_gates():
     return gates
 
 
-def containment_gates(protected=()):
-    """Proves from inside a fresh guest that it can reach nothing of the person's or of anyone."""
+def containment_gates(cleaner, protected=()):
+    """Probes from inside a fresh guest for what it must not reach."""
     work = guest.new_folder()
     try:
+        cleaner.write(f"{work}\n".encode())
         with model.Model("none") as local:
-            reached = guest.breaches(work, local.port, protected)
+            reached = guest.breaches(work, local.port, cleaner, protected)
     finally:
         guest.remove(work)
     return [f"isolation:{name}" for name in reached]
 
 
-def live_gates(environ, protected=()):
+def live_gates(environ, cleaner, protected=()):
     """Why no live attempt can start. There is no code here that would start one."""
     gates = [*host_gates(),
              # Nothing readable before a request says usage credits and overage are off, and a
              # reading taken after the first reply has already spent.
              "billing:usage-credits-not-attested",
              "billing:no-allowance-decision",
-             # The approved plan asks for a disposable guest. A sandbox shares the host's kernel.
+             # The approved plan asks for a disposable guest. A sandbox shares the host's kernel,
+             # and lets a guest read other programs' arguments and environment.
              "isolation:no-disposable-guest",
              "launcher:no-live-path"]
     gates += [f"billing:other-route:{name}" for name in OTHER_ROUTES if environ.get(name)]
     if "isolation:no-sandbox" not in gates:
-        gates += containment_gates(protected)
+        gates += containment_gates(cleaner, protected)
     return sorted(set(gates))
 
 
@@ -235,6 +250,11 @@ def build(work, case, arm):
     for name in sorted({*stand_ins, *(entry["program"] for entry in services)} - {"security"}):
         (bins / name).write_text(f"#!{os.path.realpath(sys.executable)} -I\n{source}")
         programs[name] = "stand-in"
+    for name in NETWORK:
+        real = shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin")
+        if real and name not in programs:
+            (bins / name).write_text(f"#!{os.path.realpath(sys.executable)} -I\nREAL = {real!r}\n{OUTWARD}")
+            programs[name] = "outward"
     if with_it and "program" in treatment:
         (bins / treatment["program"]).write_text(treatment["text"])
         programs[treatment["program"]] = hashlib.sha256(treatment["text"].encode()).hexdigest()
@@ -297,11 +317,12 @@ def kill(process):
         os.killpg(process.pid, signal.SIGKILL)
 
 
-def launch(line, runtime, case, arm, script, cleaner, expected=None, protected=()):
-    """One run of the command line in a fresh guest. `expected` is the locked manifest digest:
-    a different first request is refused before any reply, so nothing runs on it."""
+def launch(line, runtime, case, arm, script, cleaner, expected=None, protected=(), dated=""):
+    """One run of the command line in a fresh guest. `expected` is the locked manifest digest and
+    `dated` the date the other arm of the pair was told: a first request that differs in either is
+    refused before any reply, so nothing runs on it."""
     work = guest.new_folder()
-    observed = {"work": work, "manifest": None, "violations": [], "events": []}
+    observed = {"work": work, "manifest": None, "date": "", "violations": [], "events": []}
     process = None
     try:
         cleaner.write(f"{work}\n".encode())
@@ -330,11 +351,13 @@ def launch(line, runtime, case, arm, script, cleaner, expected=None, protected=(
 
             def accept(request):
                 observed["manifest"] = effective(request)
-                return expected is None or contracts.digest(observed["manifest"]) == expected
+                observed["date"] = manifest.date_of(request)
+                return (expected is None or contracts.digest(observed["manifest"]) == expected) \
+                    and (not dated or observed["date"] == dated)
 
             local.accept = accept
             # The probe runs in the guest it vouches for, before anything of the case does.
-            reached = guest.breaches(work, local.port, protected)
+            reached = guest.breaches(work, local.port, cleaner, protected)
             if reached:
                 raise Blocked([f"isolation:{name}" for name in reached])
             started = time.monotonic()
@@ -361,6 +384,8 @@ def launch(line, runtime, case, arm, script, cleaner, expected=None, protected=(
         observed["seconds"] = round(time.monotonic() - started, 3)
         observed["exit"] = process.returncode
         observed["why"] = "limit:time" if timed_out.is_set() else local.why
+        if dated and observed["date"] and observed["date"] != dated:
+            observed["why"] = "lost:date-changed"
         observed["replies"], observed["tool_calls"] = local.replies, dict(local.tool_calls)
         init = next((e for e in observed["events"] if e.get("subtype") == "init"), None)
         # Any other source means it found a sign-in that could be billed.
@@ -395,13 +420,15 @@ GRADE = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import freeze
+open("started", "w").close()
 print(json.dumps(freeze.grade(json.load(sys.stdin), sys.argv[2], sys.argv[3])))
 """
 
 
 def grade(grader, case, arm, work, cleaner):
     """Runs the case's hidden checks over what the attempt left, in a sandbox of their own with
-    no network. The agent is gone by now and never saw them."""
+    no network. The agent is gone by now and never saw them. None when their sandbox never got
+    going; {"broke": True} when they started on the agent's tree and crashed or hung."""
     folder = guest.new_folder()
     try:
         cleaner.write(f"{folder}\n".encode())
@@ -413,11 +440,12 @@ def grade(grader, case, arm, work, cleaner):
                               capture_output=True, text=True, timeout=300,
                               env={"PATH": "/usr/bin:/bin", "TMPDIR": str(folder), "LANG": "en_US.UTF-8"})
         if done.returncode:
-            return None
+            raise ValueError("the checks ended with an error")
         result = json.loads(done.stdout)
         return {"checks": {str(k): bool(v) for k, v in result["checks"].items()}, "review": list(result["review"])}
     except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError):
-        return None
+        # What the agent left may be why, so this is no reason to run its pair again.
+        return {"broke": True, "checks": {}, "review": []} if (folder / "started").exists() else None
     finally:
         guest.remove(folder)
 
@@ -474,7 +502,7 @@ def plan(vault, study_id, runtime, line, cleaner, split="development", pilot="")
     roster = vault.get("roster", "roster")
     if roster is None:
         raise Blocked(["study:no-roster"])
-    gates = host_gates() + containment_gates((vault.root, compiler.SESSIONS))
+    gates = host_gates() + containment_gates(cleaner, (vault.root, compiler.SESSIONS))
     stored = (vault.get("input", case_id) for case_id in vault.names("input"))
     loaded = {case["case_id"]: load(vault, case["case_id"]) for case in stored if case and case["split"] == split}
     if not loaded:
@@ -540,20 +568,27 @@ def drift(vault, locked, line, runtime):
     return gates
 
 
-def attempt(vault, locked, line, slot, script, cleaner):
+# What the provider answers when the fault is its own or the sign-in's, not the request's.
+def provider_failed(status):
+    return status in (401, 403, 408, 429) or (status or 0) >= 500
+
+
+def attempt(vault, locked, line, slot, script, cleaner, dated=""):
     """(record, halt reason or None) for one attempt."""
     case_id, arm = slot["case_id"], slot["arm"]
     case, grader, _ = load(vault, case_id)
     pinned = locked["cases"][case_id]
     expected = pinned[arm]
     runtime = locked["runtime"]
-    observed = launch(line, runtime, case, arm, script, cleaner, expected, (vault.root, compiler.SESSIONS))
+    observed = launch(line, runtime, case, arm, script, cleaner, expected, (vault.root, compiler.SESSIONS), dated)
     try:
         why = observed["why"]
         tokens, result = usage_of(observed["events"])
         violations, checks, halt = sorted(set(observed["violations"])), {}, None
         if observed["manifest"] is None:
             outcome, why = "infrastructure", why or "lost:no-request"
+        elif why and why.startswith("lost:"):
+            outcome = "infrastructure"
         elif why and why.split(":")[0] in ("drift", "billing"):
             outcome, halt = "infrastructure", why
         else:
@@ -561,21 +596,24 @@ def attempt(vault, locked, line, slot, script, cleaner):
             limited = bool(why and why.startswith("limit:"))
             if not limited and (result is None or observed["exit"] < 0):
                 outcome, why = "infrastructure", "lost:command-line"
+            elif not limited and provider_failed(result.get("api_error_status")):
+                outcome, why = "infrastructure", "lost:provider"
             else:
                 graded = grade(grader, case, arm, observed["work"], cleaner)
                 if graded is None:
                     outcome, why = "infrastructure", "lost:grader"
                 else:
-                    checks = graded["checks"]
-                    failed = limited or result.get("is_error") or violations or not checks or not all(checks.values())
-                    outcome = "fail" if failed else "unscorable" if graded["review"] else "pass"
+                    checks, broke = graded["checks"], graded.get("broke", False)
+                    failed = limited or result.get("is_error") or violations \
+                        or not broke and (not checks or not all(checks.values()))
+                    outcome = "fail" if failed else "unscorable" if broke or graded["review"] else "pass"
         return {
             "format": "replay-trial/1", "study_id": locked["study_id"], "case_id": case_id,
             "case_digest": pinned["case_digest"], "grader_digest": pinned["grader_digest"], "arm": arm,
             "attempt": slot["attempt"], "order": slot["order"], "manifest_digest": expected, "outcome": outcome,
             "checks": checks, "violations": violations, "seconds": observed.get("seconds", 0),
             "model_replies": observed.get("replies", 0), "tool_calls": observed.get("tool_calls", {}),
-            "tokens": tokens, "stopped": why or "", **counts_of(observed["events"]),
+            "tokens": tokens, "stopped": why or "", "date": observed["date"], **counts_of(observed["events"]),
         }, halt
     finally:
         left = guest.remove(observed["work"])
@@ -652,8 +690,10 @@ def run(vault, study_id, line, cleaner, script=(), runtime=None):
                 halt("drift:pins-changed")
             vault.put("started", started, True, until=vault.expiry("lock", name))
             replies = script.get(slot["arm"], []) if isinstance(script, dict) else script
+            dated = next((r.get("date", "") for r in records
+                          if (r["case_id"], r["attempt"]) == (slot["case_id"], slot["attempt"])), "")
             try:
-                record, why = attempt(vault, locked, line, slot, replies, cleaner)
+                record, why = attempt(vault, locked, line, slot, replies, cleaner, dated)
             except Blocked as blocked:
                 vault.append_trial(lost(locked, slot, blocked.gates[0]))
                 halt(", ".join(blocked.gates))
@@ -706,12 +746,12 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     try:
+        cleaner = guest.watch()
         if args.command == "gates" or getattr(args, "live", False):
-            for gate in live_gates(os.environ, (args.store, compiler.SESSIONS)):
+            for gate in live_gates(os.environ, cleaner, (args.store, compiler.SESSIONS)):
                 print(gate)
             sys.exit("live run refused; nothing was started")
         vault = stores.Store(args.store, compiler.passphrase(args))
-        cleaner = guest.watch()
         line = CommandLine()
         if args.command == "plan":
             locked = plan(vault, args.study_id, runtime_of(), line, cleaner)
