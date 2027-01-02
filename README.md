@@ -768,6 +768,10 @@ its crew's Linux work, with no screen. It adds to the shared Linux base:
   project's test browser run.
 - Nightly updates that go back by themselves, and daily database snapshots.
 
+Every update restarts it, so its boot never waits for a download: the agent
+tooling reconcile runs from a user timer shortly after boot instead of during
+Home Manager activation.
+
 It holds no cluster access or production keys; add none.
 
 `tests/server-vm.nix` boots it in a virtual machine and

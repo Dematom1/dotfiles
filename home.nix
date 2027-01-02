@@ -18,6 +18,11 @@ let
   # The kept agent tooling; the agentTooling activation below reconciles every
   # tool to it. See README.md "Declarative agent tooling".
   agentTooling = lib.importJSON ./agent-tooling.json;
+  agentToolingReconcile = ''
+    PATH="${lib.makeBinPath [ pkgs.nodejs_24 pkgs.git pkgs.just pkgs.bash pkgs.coreutils pkgs.gnugrep ]}:$HOME/.local/bin:${lib.concatMapStrings (path: "${path}:") homebrewPath}$PATH" \
+      ${lib.getExe pkgs.python311} ${./scripts/agent-tooling-reconcile.py} \
+      --manifest ${./agent-tooling.json} --justfile "$HOME/Code/dotfiles/justfile" \
+      --profile ${lib.escapeShellArg profile}'';
   b2 = pkgs.writeShellScriptBin "b2" ''
     exec ${pkgs.backblaze-b2}/bin/b2v4 "$@"
   '';
@@ -77,7 +82,7 @@ let
   '';
 in
 {
-  imports = [ ./modules/m87-notify.nix ./modules/claude-swap.nix ];
+  imports = [ ./modules/m87-notify.nix ./modules/claude-swap.nix ./modules/agent-tooling-timing.nix ];
 
   services.claude-swap.autoEnable = true;
 
@@ -239,14 +244,28 @@ in
   # Reconcile Claude plugins, marketplaces, MCP servers and hooks, Codex MCP
   # servers and hooks, Pi packages, and every skill root to agent-tooling.json.
   # Network or parse problems only warn, so a rebuild never fails.
-  home.activation.agentTooling = lib.hm.dag.entryAfter [ "linkGeneration" "claudeNativeInstall" ] ''
-    dry_run=()
-    if [[ -v DRY_RUN ]]; then dry_run=(--dry-run); fi
-    PATH="${lib.makeBinPath [ pkgs.nodejs_24 pkgs.git pkgs.just pkgs.bash pkgs.coreutils pkgs.gnugrep ]}:$HOME/.local/bin:${lib.concatMapStrings (path: "${path}:") homebrewPath}$PATH" \
-      ${lib.getExe pkgs.python311} ${./scripts/agent-tooling-reconcile.py} \
-      --manifest ${./agent-tooling.json} --justfile "$HOME/Code/dotfiles/justfile" \
-      --profile ${lib.escapeShellArg profile} "''${dry_run[@]}"
-  '';
+  home.activation.agentTooling = lib.hm.dag.entryAfter [ "linkGeneration" "claudeNativeInstall" ]
+    (lib.optionalString (!config.agentToolingAfterBoot) ''
+      dry_run=()
+      if [[ -v DRY_RUN ]]; then dry_run=(--dry-run); fi
+      ${agentToolingReconcile} "''${dry_run[@]}"
+    '');
+
+  # A timer, so neither boot nor the user manager's start waits for downloads.
+  systemd.user = lib.mkIf config.agentToolingAfterBoot {
+    services.agent-tooling = {
+      Unit.Description = "Reconcile agent tooling";
+      Service = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.writeShellScript "agent-tooling-reconcile" agentToolingReconcile}";
+      };
+    };
+    timers.agent-tooling = {
+      Unit.Description = "Reconcile agent tooling after boot";
+      Timer.OnStartupSec = "30s";
+      Install.WantedBy = [ "timers.target" ];
+    };
+  };
 
   home.activation.axiHookCleanup = lib.hm.dag.entryAfter [ "agentTooling" ] ''
     if [[ -v DRY_RUN ]]; then

@@ -52,6 +52,9 @@ in
     boot.kernelParams = [ "panic=30" ];
     systemd.enableEmergencyMode = false;
 
+    # Every update reboots, and boot must not wait for tool downloads.
+    home-manager.users.${username}.agentToolingAfterBoot = true;
+
     # Always on.
     systemd.targets.sleep.enable = false;
 
