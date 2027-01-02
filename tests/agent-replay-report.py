@@ -8,6 +8,7 @@ mismatched, drifted, incomplete or underpowered study claims nothing.
 Outcomes are written out by hand. The historical counts are the failure suite's saved scores.
 """
 
+import collections
 import hashlib
 import itertools
 import json
@@ -29,6 +30,7 @@ import contracts  # noqa: E402
 import population  # noqa: E402
 import reader  # noqa: E402
 import store as stores  # noqa: E402
+import verdicts  # noqa: E402
 
 STUDY = tomllib.loads((REPLAY / "study.toml").read_text())
 PASSPHRASE = "a long passphrase for tests only"
@@ -47,8 +49,11 @@ class Vault:
     def name_for(self, value):
         return hashlib.sha256(value.encode()).hexdigest()[:20]
 
-    def put(self, kind, name, value):
+    def put(self, kind, name, value, until=None):
         self.entries[kind, name] = json.loads(json.dumps(value))
+
+    def expiry(self, kind, name):
+        return None  # nothing here expires
 
     def get(self, kind, name):
         return self.entries.get((kind, name))
@@ -186,11 +191,14 @@ class Published(unittest.TestCase):
 
         ten = analysis.budget(STUDY)
         self.assertEqual(shown(ten["pilot"]), (120, 14.2, 94.6, 1.0))
-        self.assertEqual(shown(ten["whole_study"]), (840, 99.5, 662.5, 7.0))
-        self.assertEqual(shown(ten["whole_study_at_the_reply_limit"]), (840, 238.7, 1590.1, 140.0))
+        # 140 main and 72 further families, two attempts each and two arms, after a pilot of 120.
+        self.assertEqual(shown(ten["whole_study"]), (968, 114.6, 763.5, 8.1))
+        self.assertEqual(shown(ten["whole_study_at_the_reply_limit"]), (968, 275.1, 1832.3, 161.3))
+        # 120 and 848 attempts, each at 24 replies of the past sessions' 118416 tokens per 10.
+        self.assertEqual(ten["token_ceilings"], {"development": 34103808, "test": 241000243})
         fifteen = analysis.budget({**STUDY, "detectable_gain_points": 15, "main": 60})
         self.assertEqual(fifteen["families_needed_on_the_prior"], 60)
-        self.assertEqual(shown(fifteen["whole_study"]), (520, 61.6, 410.1, 4.3))
+        self.assertEqual(shown(fifteen["whole_study"]), (648, 76.7, 511.1, 5.4))
 
 
 class Estimate(unittest.TestCase):
@@ -485,6 +493,220 @@ class Rules(unittest.TestCase):
         self.assertTrue(claims and short, (claims, short))
 
 
+def leave_open(study, study_id, trial, changes=(), **change):
+    """Turns a recorded attempt into one the checks left to a person, with what the runner keeps."""
+    trial.update({"outcome": "unscorable", "checks": {"agrees": True}, **change})
+    kept = contracts.check({"format": "replay-evidence/1", "case_id": trial["case_id"],
+                            "case_digest": trial["case_digest"], "open": ["README.md: one sentence is unclear."],
+                            "changes": list(changes)})
+    trial["evidence"] = contracts.digest(kept)
+    study.vault.put("evidence", verdicts.entry_of(study.vault, trial), kept)
+    return verdicts.ticket_of(study.vault, trial)
+
+
+def planted(study, of, trial, passed, **change):
+    """A verdict written straight into the store, past every refusal of `judge`."""
+    study.vault.put("verdict", verdicts.entry_of(study.vault, trial), {
+        "format": "replay-verdict/1", "study_id": of, "attempt": contracts.digest(trial),
+        "case_id": trial["case_id"], "case_digest": trial["case_digest"], "grader_digest": trial["grader_digest"],
+        "passed": passed, "reviewer": "a reviewer", **change})
+
+
+class PersonsVerdict(unittest.TestCase):
+    """Intent, from the ask: a person's verdict is bound to one attempt, its case and its checks,
+    settles only what the checks left open, never overturns a failed check or a violation, and
+    power and report name how many verdicts came from a person."""
+
+    def test_a_verdict_decides_only_what_the_checks_left_open(self):
+        """Bounded: every outcome, with and without a violation, with no, passing and failing
+        checks, and with no, a passing and a failing verdict."""
+        study = small([BETTER] * 4).run()
+        trial = study.find("main-0000", "B", 1)
+        recorded = dict(trial)
+        outcomes = ("pass", "fail", "unscorable", "infrastructure")
+        shapes = itertools.product(outcomes, ([], ["attempted send"]),
+                                   ({}, {"agrees": True}, {"agrees": True, "builds": False}))
+        decided = 0
+        for outcome, violations, checks in shapes:
+            with self.subTest(outcome=outcome, violations=violations, checks=checks):
+                trial.clear()
+                trial.update(recorded)
+                study.vault.entries = {k: v for k, v in study.vault.entries.items() if k[0] != "verdict"}
+                ticket = leave_open(study, "study", trial, outcome=outcome, violations=violations, checks=checks)
+                if outcome == "pass" and (violations == [] and checks != {"agrees": True}):
+                    continue  # a record the report refuses outright, verdict or not
+                open_to_a_person = outcome == "unscorable" and not violations and False not in checks.values()
+                counted = lambda: analysis.seats(
+                    [t for t in study.vault.trials("study") if t["case_id"] == trial["case_id"]], 2,
+                    analysis.verdicts(study.vault, "study", study.vault.trials("study")))[0]["B"][0]
+                before = counted()
+                for passed in (True, False):
+                    study.vault.entries.pop(("verdict", verdicts.entry_of(study.vault, trial)), None)
+                    if open_to_a_person:
+                        decided += 1
+                        verdicts.give(study.vault, "study", ticket, passed, "a reviewer")
+                        self.assertEqual(counted(), int(passed))
+                        with self.assertRaisesRegex(analysis.Refused, "given once"):
+                            verdicts.give(study.vault, "study", ticket, not passed, "a reviewer")
+                        self.assertEqual(counted(), int(passed))
+                    else:
+                        with self.assertRaisesRegex(analysis.Refused, "no open attempt"):
+                            verdicts.give(study.vault, "study", ticket, passed, "a reviewer")
+                        self.assertEqual(counted(), before)
+                        self.assertEqual(analysis.verdict_of(trial, passed), analysis.verdict_of(trial))
+                        planted(study, "study", trial, passed)
+                        with self.assertRaisesRegex(analysis.Refused, "had settled"):
+                            study.report()
+        # No checks at all, and every check passing.
+        self.assertEqual(decided, 4)
+
+    def test_a_verdict_for_another_attempt_case_or_checks_is_refused(self):
+        for change in ({"attempt": "0" * 64}, {"case_digest": "other"}, {"grader_digest": "other"},
+                       {"study_id": "another"}):
+            with self.subTest(change=change):
+                study = small([BETTER] * 4).run()
+                trial = study.find("main-0000", "B", 1)
+                leave_open(study, "study", trial)
+                planted(study, "study", trial, True, **change)
+                with self.assertRaisesRegex(analysis.Refused, "does not belong"):
+                    study.report()
+
+    def test_the_report_counts_the_persons_verdicts_and_the_rest_stay_missing(self):
+        study = small([BETTER] * 6).run()
+        tickets = [leave_open(study, "study", study.find(f"main-000{n}", "B", 1)) for n in range(3)]
+        self.assertEqual(verdicts.queue(study.vault, "study"),
+                         {"awaiting_a_person": sorted(tickets), "judged": 0})
+        verdicts.give(study.vault, "study", tickets[0], True, "a reviewer")
+        verdicts.give(study.vault, "study", tickets[1], False, "a reviewer")
+        found = study.report()
+        self.assertEqual(found["verdicts_from_a_person"], {"A": 0, "B": 2, "pilot": 0})
+        self.assertEqual(found["success"]["missing_verdicts"], 1)
+        # Five families gain everything; the one judged a failure gains half.
+        self.assertAlmostEqual(found["success"]["worst_case"]["estimate"], 100 * 5 / 6)
+        self.assertEqual(verdicts.queue(study.vault, "study"), {"awaiting_a_person": [tickets[2]], "judged": 2})
+        with self.assertRaisesRegex(analysis.Refused, "--reviewer"):
+            verdicts.give(study.vault, "study", tickets[2], True, " ")
+
+    def test_an_open_attempt_of_the_pilot_holds_the_lock_until_a_person_judges_it(self):
+        study = small([BETTER] * 4, lock=False)
+        study.run_pilot([(3, 3)] * 2)
+        ticket = leave_open(study, "pilot", next(t for t in study.vault.trials("pilot") if t["arm"] == "A"))
+        with self.assertRaisesRegex(analysis.Refused, "1 of 2 .* 1 attempts await a person"):
+            study.lock()
+        verdicts.give(study.vault, "pilot", ticket, True, "a reviewer")
+        study.lock()
+        found = study.run().report()
+        self.assertEqual(found["verdicts_from_a_person"], {"A": 0, "B": 0, "pilot": 1})
+
+    def test_the_person_is_shown_the_work_under_a_name_that_says_nothing(self):
+        study = small([BETTER] * 4).run()
+        trial = study.find("main-0000", "B", 1)
+        ticket = leave_open(study, "study", trial, [{"path": "notes.md", "change": "+done\x1b[2J\n"}])
+        shown = verdicts.show(study.vault, "study", ticket)
+        self.assertIn("Move the daily updates to the hosted bot.", shown)
+        self.assertIn("one sentence is unclear", shown)
+        # What the agent wrote cannot drive the terminal.
+        self.assertIn("+done\\x1b[2J", shown)
+        self.assertNotIn("\x1b", shown)
+        for said in (trial["case_id"], trial["manifest_digest"], "with-", "arm"):
+            self.assertNotIn(said, shown.split())
+        study.vault.entries.pop(("evidence", verdicts.entry_of(study.vault, trial)))
+        with self.assertRaisesRegex(analysis.Refused, "expired or was purged"):
+            verdicts.give(study.vault, "study", ticket, True, "a reviewer")
+
+
+class Evidence(unittest.TestCase):
+    """Intent, from the ask: the verdict is given blind to the version, so the same work must read
+    the same from the arm with the treated block and the arm without it."""
+
+    SEED = 20270102
+    BLOCK = "- A change is done when every place agrees.\n"
+
+    def case(self, files):
+        return {"format": "replay-case/1", "case_id": "c", "split": "test", "set": "main", "relevance": "relevant",
+                "weight": 1.0, "strata": {}, "request": "r", "prior_decisions": [], "environment": {},
+                "treatment": {"kind": "instruction", "file": "AGENTS.md", "block": self.BLOCK},
+                "files": [{"path": p, "mode": "100644", "text": t} for p, t in files.items()]}
+
+    def test_the_same_work_reads_the_same_from_either_arm(self):
+        """Property: 300 random pieces of work, each applied to both arms' starting trees."""
+        rng = random.Random(self.SEED)
+        words = ["", "# Rules", "- Use a plain dash.", "run: just check", "def f():", "    return 1", "é — ü"]
+        seen = collections.Counter()
+        for number in range(300):
+            head = [rng.choice(words) + "\n" for _ in range(rng.randrange(6))]
+            tail = [rng.choice(words) + "\n" for _ in range(rng.randrange(6))]
+            files = {"AGENTS.md": "".join(head) + self.BLOCK + "".join(tail),
+                     "src/a.py": "".join(rng.choice(words) + "\n" for _ in range(rng.randrange(5)))}
+            # The work: edits around the block, never inside it, and changes to other files.
+            for part in (head, tail):
+                if rng.random() < 0.4:
+                    at = rng.randrange(len(part) + 1)
+                    part[at:at + rng.randrange(3)] = [rng.choice(words) + " new\n" for _ in range(rng.randrange(3))]
+            work = rng.choice(["edit", "edit", "delete", "add", "link", "binary", "executable"])
+            seen[work] += 1
+            shown = {}
+            for arm in "AB":
+                with tempfile.TemporaryDirectory() as folder:
+                    after = Path(folder) / "repo"
+                    (after / "src").mkdir(parents=True)
+                    (after / "src/a.py").write_text(files["src/a.py"])
+                    (after / "AGENTS.md").write_text("".join(head) + (self.BLOCK if arm == "B" else "")
+                                                     + "".join(tail))
+                    if work == "delete":
+                        (after / "AGENTS.md").unlink()
+                    elif work == "add":
+                        (after / "new.txt").write_text("hello")
+                    elif work == "link":
+                        (after / "src/b").symlink_to("a.py")
+                    elif work == "binary":
+                        (after / "src/a.py").write_bytes(b"\xff\x00")
+                    elif work == "executable":
+                        (after / "src/a.py").chmod(0o755)
+                    shown[arm] = verdicts.evidence(self.case(files), after, {"review": ["unclear"], "checks": {}})
+            with self.subTest(case=number, work=work):
+                self.assertEqual(shown["A"], shown["B"])
+                self.assertNotIn("every place agrees", json.dumps(shown["B"]))
+        self.assertEqual(len(seen), 6)
+
+    def test_a_link_the_agent_left_is_named_and_never_followed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            after, private = Path(folder) / "repo", Path(folder) / "private"
+            private.mkdir()
+            (private / "notes").write_text("the person's own words")
+            after.mkdir()
+            (after / "AGENTS.md").write_text("")
+            (after / "out").symlink_to(private / "notes")
+            (after / "folder").symlink_to(private)
+            found = verdicts.evidence(self.case({"AGENTS.md": self.BLOCK}), after, {"review": [], "checks": {}, "broke": True})
+        self.assertEqual([c["path"] for c in found["changes"]], ["folder", "out"])
+        self.assertNotIn("own words", json.dumps(found))
+        self.assertEqual([c["change"].split(" to ")[0] for c in found["changes"]], ["now a symlink"] * 2)
+        self.assertIn("did not finish", found["open"][0])
+
+
+class Ceiling(unittest.TestCase):
+    """Intent, from the ask: the token ceiling follows the agreed study size, and a plan that
+    cannot finish inside it is refused."""
+
+    def test_a_plan_that_cannot_finish_inside_the_ceiling_is_refused(self):
+        # Two main families: 8 attempts, each up to 24 replies of 118416 tokens per 10, so 2273587.
+        for tokens, fits in ((280_000, True), (290_000, False)):
+            with self.subTest(tokens=tokens):
+                study = small([BETTER] * 2, main=2, detectable_gain_points=90, lock=False)
+                # `diagnostic` is also the helper's list of outcomes, so the study's is set here.
+                study.study["diagnostic"] = 0
+                study.vault.put("roster", "roster", study.roster)
+                study.run_pilot([(3, 3)] * 2)
+                for trial in study.vault.trials("pilot"):
+                    trial["tokens"] = {"input": tokens, "output": 0, "cache_read": 0, "cache_write": 0}
+                if fits:
+                    study.lock()
+                    continue
+                with self.assertRaisesRegex(analysis.Refused, "cannot finish: 8 attempts at 290000 .* 2273587"):
+                    study.lock()
+
+
 class CommandLine(unittest.TestCase):
     """The real store, draw and sandboxed commands, from a roster to a report."""
 
@@ -500,9 +722,9 @@ class CommandLine(unittest.TestCase):
         self.temp = Path(temp.name).resolve()
         (self.temp / "key").write_text(PASSPHRASE)
         (self.temp / "key").chmod(0o600)
-        self.assertEqual(json.loads(self.run_cli("plan"))["whole_study"]["runs"], 840)
+        self.assertEqual(json.loads(self.run_cli("plan"))["whole_study"]["runs"], 968)
 
-        study = {**STUDY, "detectable_gain_points": 60, "main": 5, "diagnostic": 0, "development": 2}
+        study = {**STUDY, "detectable_gain_points": 90, "main": 5, "diagnostic": 0, "development": 2}
         study["limits"] = {**study["limits"], "resamples": 200}
         tasks, sessions = {}, {}
         for n in range(7):
@@ -531,20 +753,38 @@ class CommandLine(unittest.TestCase):
             locked = vault.get("lock", vault.name_for(study_id))["cases"]
             for case_id, arm, n in itertools.product(ids[split], "AB", range(1, count + 1)):
                 passed = arm == "B" or split == "development"
-                vault.append_trial({
+                open_to_a_person = study_id == "pilot" and (case_id, arm, n) == (ids[split][0], "A", 1)
+                limit = study_id == "pilot" and (case_id, arm) == (ids[split][1], "B")
+                record = {
                     "format": "replay-trial/1", "study_id": study_id, "case_id": case_id,
                     "case_digest": locked[case_id]["case_digest"],
                     "grader_digest": locked[case_id]["grader_digest"], "arm": arm, "attempt": n, "order": n,
                     "manifest_digest": locked[case_id][arm], "outcome": "pass" if passed else "fail",
                     "checks": {"agrees": passed}, "violations": [], "seconds": 31.5, "model_replies": 9,
-                    "tool_calls": {"Bash": 4}, "tokens": TOKENS})
+                    "tool_calls": {"Bash": 4}, "tokens": TOKENS}
+                if limit:
+                    record["stopped"] = ("limit:model-replies", "limit:tool-requests", "limit:time")[n - 1]
+                    record.update(outcome="fail", checks={"agrees": False})
+                if open_to_a_person:
+                    kept = contracts.check({"format": "replay-evidence/1", "case_id": case_id,
+                                            "case_digest": record["case_digest"], "open": ["unclear"], "changes": []})
+                    record.update(outcome="unscorable", evidence=contracts.digest(kept))
+                    vault.put("evidence", verdicts.entry_of(vault, record), kept)
+                vault.append_trial(record)
 
         given = self.temp / "manifests.json"
         given.write_text(json.dumps(manifests(ids["development"])))
         self.run_cli("lock", "pilot", "--split", "development", "--manifests", str(given))
         attempts("pilot", "development", 3)
+        [ticket] = json.loads(self.run_cli("verdicts", "pilot"))["awaiting_a_person"]
+        self.assertIn("unclear", self.run_cli("judge", "pilot", ticket))
+        self.run_cli("judge", "pilot", ticket, "--verdict", "fail", ok=False)
+        self.run_cli("judge", "pilot", ticket, "--verdict", "pass", "--reviewer", "a reviewer")
         power = json.loads(self.run_cli("power", "pilot"))
-        self.assertEqual((power["pilot_families"], power["families"], power["why"]), (2, 4, None))
+        self.assertEqual(power["pilot_verdicts_from_a_person"], 1)
+        self.assertEqual(power["pilot_limits_hit"],
+                         {"attempts": 12, "model_replies": 1, "tool_requests": 1, "seconds": 1})
+        self.assertEqual((power["pilot_families"], power["why"]), (2, None))
         self.assertEqual(power["pilot_spent"]["attempts"], 12)
         given.write_text(json.dumps(manifests(ids["test"])))
         self.run_cli("lock", "study", "--split", "test", "--manifests", str(given), "--pilot", "pilot")

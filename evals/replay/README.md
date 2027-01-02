@@ -6,11 +6,13 @@ server changes. This folder holds only the program, its formats and one worked e
 this repository's public history. Real cases live in an encrypted store outside git and are never
 committed.
 
-The compiler freezes cases, `trials.py` runs them, offline only (see [Trials](#trials)), and
-`analysis.py` reports on the recorded attempts. All three read the records in `contracts.py`.
+The compiler freezes cases, `trials.py` runs them, offline only (see [Trials](#trials)),
+`verdicts.py` asks a person about what the checks left open, and `analysis.py` reports on the
+recorded attempts. All read the records in `contracts.py`.
 
 ```sh
 just replay census --tasks tasks.jsonl                 # what could be replayed; writes nothing
+just replay requests --tasks tasks.jsonl               # the requests still to label; writes nothing
 just replay sample --tasks tasks.jsonl --dry-run       # the draw, as counts
 just replay sample --tasks tasks.jsonl                 # keep the roster in the store
 just replay show <definition> --binding b.json --register r.json       # read before approving
@@ -23,6 +25,8 @@ just replay plan                                      # runs, tokens and familie
 just replay lock pilot --split development --manifests m.json
 just replay power pilot                               # families the pilot says the test needs
 just replay lock study --split test --manifests m.json --pilot pilot
+just replay verdicts <study>                           # attempts that await your verdict
+just replay judge <study> <ticket>                     # read one; add --verdict pass|fail --reviewer <name>
 just replay report study
 ```
 
@@ -39,7 +43,7 @@ All of them stay outside the repository.
 | `--sessions` | the folder of `<task_id>/sessions/*.jsonl` logs, Infinitary's by default |
 | `--register` | `{task_id: [session ids]}` from the task record; every session named for the case's task is screened |
 | `--links` | one `{"from_task_id", "to_task_id", "type"}` a line |
-| `--labels` | `{task_id: "relevant" or "unrelated"}` for a family's episode, set from the request before any outcome is read |
+| `--labels` | `{task_id: "relevant" or "unrelated"}` for a family's episode, set from the request before any outcome is read (see [Labelling](#labelling)) |
 | `--resolutions` | `{"<task id> <task id>": "same" or "different"}` for doubtful near-duplicates |
 | `--binding` | `{"task_id", "start": {"revision", "local_edits"}, "terms": [private words], "replacements": {...}}`. `start` is what the record shows the task began from |
 
@@ -63,6 +67,15 @@ weight each one stands for. Groups too small to be drawn from are merged, so the
 up to `weights_stand_for`: the eligible families less the development ones. The same inputs and
 seed give the same roster. Once a case, review or trial is stored, a different roster is refused.
 A draw that cannot be filled says "not enough independent cases"; it is never filled with repeats.
+
+## Labelling
+
+`requests` prints one `{"task_id", "request"}` a line for every eligible family that `--labels` does
+not name yet, and nothing of how the work ended. Label from that alone, before opening the task
+record, from the top: the lines come in the order the draw takes unrelated families, so you can stop
+as soon as enough are unrelated. The unseen set needs 72 (`diagnostic` in `study.toml`), beside the
+10 the pilot takes; the draw reports a shortfall below that. The roster is sealed once a case is
+stored, so a label cannot change after an outcome.
 
 ## What a case must pass
 
@@ -139,7 +152,8 @@ every frozen one, and needs the roster from `sample`.
   computer's.
 - **Hidden checks** run after the agent's programs are stopped, in a second sandbox with no
   network. Checks that crash or hang on what the agent left make the attempt `unscorable`, or
-  `fail` if it also broke a limit or a rule; it is not run again.
+  `fail` if it also broke a limit or a rule; it is not run again. For an `unscorable` attempt the
+  runner keeps what a person needs to judge it (see [A person's verdict](#a-persons-verdict)).
 - **Limits and losses** are in `runtime.toml`. Reaching a reply, tool or time limit is a failure.
   A lost attempt (the command line died, the checks' sandbox never started, the provider failed
   with a server, sign-in or rate error, the date changed within a pair, or the runner was ended)
@@ -158,6 +172,20 @@ A live run is refused because nothing can say before the first request that usag
 overage are off, no allowance has been agreed, a sandbox is not the disposable guest the plan
 asks for, and there is no code that would start one.
 
+## A person's verdict
+
+An attempt is `unscorable` when the checks found nothing that fails it but could not settle it: a
+point they hand to a person, or checks that crashed on the work. `verdicts` lists those attempts
+as tickets and `judge` shows one: the request, what was already decided, the open points and what
+the work changed. A ticket says neither which version ran nor what became of the task in real life.
+The changes are read against the starting files without the treated block, so the same work reads
+the same from either version.
+
+A verdict is bound to that one attempt, its case and its checks, and is given once. It can settle
+only an open attempt: a failed check, a violation or a reached limit stays a failure. `power` and
+`report` read the verdicts and say how many a person gave. What `judge` shows is encrypted in the
+store and expires with its case; purging the case or the study removes it and the verdicts.
+
 ## Sizing a study
 
 `study.toml` holds the population (`mix` or `target`), the effect to detect, the roster sizes, the
@@ -167,6 +195,16 @@ comes from the [failure suite's](../agent/README.md) saved scores: 52 cases, fiv
 The variance of their differences (0.14763) less the luck within cases leaves 0.13302 between
 cases; at two attempts per arm that is 0.170, so 134 independent families for 10 points, 60 for 15
 and 533 for 5. Those were invented cases and several changes at once, so this only sizes the study.
+
+The token ceiling follows that size: every planned attempt of the agreed roster (`development`,
+`main`, `diagnostic`) running to the reply limit in `runtime.toml`, at the past sessions' tokens per
+reply, which is about 34 million new tokens for the pilot and 241 million for the test. `lock`
+refuses a plan that cannot finish inside it, at the larger of the past sessions' tokens per attempt
+and what the pilot used, and the runner stops a study that reaches it. It is a stop, not an
+allowance.
+
+`power` also counts the pilot attempts stopped at the reply, tool and time limits. Settle the limits
+in `runtime.toml` from that before the test set is locked; both versions always run under the same.
 
 The pilot's variance can raise the families needed, never lower them. What counts is Kish's
 effective number, `(Σw)² / Σw²`: unequal weights are worth fewer families than there are, and
@@ -194,6 +232,8 @@ the infrastructure lost an arm of pair `n`, the pair may be run again once, as a
 - `success`: B's pass fraction less A's per family, averaged with the draw's weights. Whole families
   are resampled within strata (`n-1` of `n`, rescaled). `worst_case` and `best_case` count every
   missing verdict against and for the change.
+- `verdicts_from_a_person`: how many verdicts a person gave, by version and for the pilot.
+  `pilot_limits_hit`: the pilot attempts each limit stopped.
 - `harm`: violations by arm, and unrelated work with each family counted once. "No material harm"
   needs the lower bound above -5 points and at least 72 such families: with fewer, even none
   getting worse cannot rule out losing 5%.
@@ -207,7 +247,7 @@ A report is refused outright when an attempt ran under another manifest (drift: 
 versions, never splice them), case or checks than locked, or breaks the rerun rule.
 
 No model judge exists here and none is on: a verdict comes from deterministic checks, and what
-they cannot settle is `unscorable`. A judge may be added only for a rubric with at least 50
+they cannot settle is `unscorable` until a person judges it. A judge may be added only for a rubric with at least 50
 untouched human labels (20 accepts and 20 rejects), at least 90% agreement, at most 5% false
 approvals among rejects and at most 5% order reversals.
 
@@ -215,7 +255,8 @@ approvals among rejects and at most 5% order reversals.
 
 `~/Library/Application Support/AgentReplay`, yours alone, outside git and synced folders, and
 excluded from backups. Input, provenance, hidden checks, review, roster and trial ledger are
-separate entries, as is a study's lock, each encrypted and authenticated with a key made from your passphrase (typed,
+separate entries, as are a study's lock, what a person is shown of an open attempt and each
+verdict, each encrypted and authenticated with a key made from your passphrase (typed,
 or `--key-file`). Nothing keeps the passphrase. An entry lasts 30 days at most and rebuilding it
 does not extend that. An expired entry cannot be read and is deleted the next time a command opens
 the store, or by the daily `purge` job that `home.nix` installs on macOS, which needs no key.
@@ -236,6 +277,9 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 - The draw does not link families by shared input files; export only blocks a shared answer.
 - Screening reads commands as text. A program reached through a script or an alias is not seen.
 - Relevance is a label a person sets. Unlabelled families cannot be diagnostic cases.
+- A verdict is blind to the version only as far as the work is: work that quotes or names the change,
+  or an open point that quotes it, gives the version away.
+- A person is shown the files an attempt changed, not its final answer, and no file over 200 kB.
 - The example is development only: it has been read and discussed.
 
 Tests: `./tests/agent-replay.py`, `./tests/agent-replay-report.py` and `./tests/agent-trials.py`

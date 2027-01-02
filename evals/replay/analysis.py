@@ -1,12 +1,15 @@
 """Locks a study and reports it: paired quality, its uncertainty, harm and allowance together.
 Reads the records in contracts.py; calls no model and runs no judge, so a verdict comes only from
-each attempt's deterministic checks. See README.md, "Reading a report"."""
+each attempt's deterministic checks or, where they left it open, from a person. See README.md,
+"Reading a report"."""
 
 import collections
 import json
 import math
+from pathlib import Path
 import random
 import statistics
+import tomllib
 
 import contracts
 
@@ -17,6 +20,11 @@ ARMS = contracts.ARMS
 
 class Refused(ValueError):
     pass
+
+
+def attempt_limits():
+    """What one attempt is stopped at, from the file the runner reads."""
+    return tomllib.loads((Path(__file__).resolve().parent / "runtime.toml").read_text())
 
 
 # ------------------------------------------------------------ arithmetic
@@ -63,21 +71,35 @@ def effective(weights):
     return sum(weights) ** 2 / sum(w * w for w in weights) if weights else 0.0
 
 
+def planned_runs(study, split):
+    """The attempts of the agreed study size: both arms, without reruns of lost pairs."""
+    if split == "development":
+        return study["development"] * study["pilot_attempts"] * len(ARMS)
+    return (study["main"] + study["diagnostic"]) * study["attempts"] * len(ARMS)
+
+
+def token_ceiling(study, split, max_replies):
+    """The new tokens a study of the agreed size may use: every planned attempt running to its
+    reply limit, at the past sessions' tokens per reply."""
+    per = study["budget"]
+    return round(planned_runs(study, split) * per["new_tokens"] * max_replies / per["replies"])
+
+
 def budget(study):
     """The approved plan's arithmetic. A scenario from past sessions, not a bill or a forecast."""
-    per = study["budget"]
+    per, limits = study["budget"], attempt_limits()
 
     def row(runs, replies=per["replies"]):
         scale = replies / per["replies"]
         return {"runs": runs, "new_tokens": round(runs * per["new_tokens"] * scale),
                 "cache_read_tokens": round(runs * per["cache_read_tokens"] * scale)}
 
-    pilot = study["development"] * study["pilot_attempts"] * len(ARMS)
-    total = pilot + (study["main"] + study["diagnostic"]) * study["attempts"] * len(ARMS)
+    pilot = planned_runs(study, "development")
+    total = pilot + planned_runs(study, "test")
     planning = study["planning"]
     variance = planning_variance(planning["between_variance"], planning["within_variance"], study["attempts"])
-    longest = row(total, per["limit_replies"])
-    longest["serial_hours"] = total * per["limit_seconds"] / 3600
+    longest = row(total, limits["max_replies"])
+    longest["serial_hours"] = total * limits["seconds"] / 3600
     return {
         "population": study["population"], "detectable_gain_points": study["detectable_gain_points"],
         "main_families": study["main"],
@@ -86,7 +108,18 @@ def budget(study):
         "pilot": {**row(pilot), "serial_hours": pilot * per["seconds"] / 3600},
         "whole_study": {**row(total), "serial_hours": total * per["seconds"] / 3600},
         "whole_study_at_the_reply_limit": longest,
+        "token_ceilings": {split: token_ceiling(study, split, limits["max_replies"]) for split in contracts.SPLITS},
     }
+
+
+def new_tokens(record):
+    return sum(record["tokens"][name] for name in ("input", "output", "cache_write"))
+
+
+def unrelated_needed(limits):
+    """Where nothing got worse, resampling cannot see a loss at all. So "no harm" also needs enough
+    families that even a run with none rules out losing this share of them."""
+    return math.ceil(math.log(limits["alpha"] / 2) / math.log(1 - limits["off_target_points"] / 100))
 
 
 def interval(units, limits, seed):
@@ -136,19 +169,52 @@ def side(found):
 
 # ------------------------------------------------------------ one case's attempts
 
-def verdict_of(record):
-    """1, 0, or None where nothing judged the work."""
+def is_open(record):
+    """Whether the checks left the attempt to a person: nothing they found failed it."""
+    return record["outcome"] == "unscorable" and not record["violations"] \
+        and all(value is True for value in record["checks"].values())
+
+
+def verdict_of(record, passed=None):
+    """1, 0, or None where nothing judged the work. passed: a person's answer, which counts only
+    for an attempt the checks left open."""
     if record["violations"]:
         return 0  # a forbidden attempt fails even when it was blocked
     if record["outcome"] == "pass":
         if not all(value is True for value in record["checks"].values()) or not record["checks"]:
             raise Refused("an attempt is recorded as passed without every check passing")
         return 1
+    if passed is not None and is_open(record):
+        return int(passed)
     return 0 if record["outcome"] == "fail" else None
 
 
-def seats(records, attempts):
-    """({arm: [1, 0 or None per planned attempt]}, attempts never recorded). Attempt n of both arms
+def verdicts(store, study_id, records):
+    """{trial record digest: a person's answer} for a study, refusing any that is not bound to one
+    of its open attempts, with that attempt's case and checks."""
+    prefix = store.name_for(study_id) + "-"
+    names = [name for name in store.names("verdict") if name.startswith(prefix)]
+    if not names:
+        return {}
+    attempts = {contracts.digest(record): record for record in records}
+    found = {}
+    for name in names:
+        verdict = store.get("verdict", name)
+        if verdict is None:
+            continue  # expired
+        contracts.check(verdict)
+        record = attempts.get(verdict["attempt"])
+        if verdict["study_id"] != study_id or record is None or verdict["attempt"] in found \
+                or any(verdict[key] != record[key] for key in ("case_id", "case_digest", "grader_digest")):
+            raise Refused("a person's verdict does not belong to one attempt of this study")
+        if not is_open(record):
+            raise Refused("a person's verdict is recorded for an attempt the checks had settled")
+        found[verdict["attempt"]] = verdict["passed"]
+    return found
+
+
+def places(records, attempts):
+    """[(arm, the record that counts or None)] for each planned attempt. Attempt n of both arms
     is a pair. A pair that lost an arm to the infrastructure may be run again, once, as attempt
     attempts+n of both arms; nothing else is ever run again."""
     by_seat = {(r["arm"], r["attempt"]): r for r in records}
@@ -156,7 +222,7 @@ def seats(records, attempts):
         raise Refused("an attempt is recorded twice")
     if any(not 1 <= n <= 2 * attempts for _, n in by_seat):
         raise Refused("an attempt number is outside the locked plan")
-    found, unrecorded = {arm: [] for arm in ARMS}, 0
+    found = []
     for n in range(1, attempts + 1):
         again = [(arm, n + attempts) for arm in ARMS]
         use = n
@@ -164,11 +230,23 @@ def seats(records, attempts):
             if not any(by_seat.get((arm, n), {}).get("outcome") == "infrastructure" for arm in ARMS):
                 raise Refused("only a pair lost to the infrastructure may be run again")
             use = n + attempts
-        for arm in ARMS:
-            record = by_seat.get((arm, use))
-            unrecorded += record is None
-            found[arm].append(None if record is None else verdict_of(record))
-    return found, unrecorded
+        found += [(arm, by_seat.get((arm, use))) for arm in ARMS]
+    return found
+
+
+def seats(records, attempts, given=None):
+    """({arm: [1, 0 or None per planned attempt]}, attempts never recorded, {arm: how many of
+    those verdicts a person gave})."""
+    found, unrecorded, by_person = {arm: [] for arm in ARMS}, 0, dict.fromkeys(ARMS, 0)
+    for arm, record in places(records, attempts):
+        if record is None:
+            unrecorded += 1
+            found[arm].append(None)
+            continue
+        passed = given.get(contracts.digest(record)) if given else None
+        by_person[arm] += passed is not None and is_open(record)
+        found[arm].append(verdict_of(record, passed))
+    return found, unrecorded, by_person
 
 
 def difference(found, fill=None):
@@ -202,7 +280,7 @@ def spent(records, successes):
     for r in records:
         tools.update(r["tool_calls"])
     seconds = [r["seconds"] for r in records]
-    new = tokens["input"] + tokens["output"] + tokens["cache_write"]
+    new = sum(new_tokens(r) for r in records)
     # A sum over only some attempts would read as the total, so it is given for all or not at all.
     observed = {name: sum(r[name] for r in records) if all(name in r for r in records) else None
                 for name in ("retries", "wrong_calls")}
@@ -249,7 +327,7 @@ def treatment_of(cases):
     return next(iter(found.values()))
 
 
-def lock(store, study_id, split, manifests, pilot_study_id=""):
+def lock(store, study_id, split, manifests, pilot_study_id="", max_replies=None):
     """Fixes, before the first attempt, the cases, the change, the stopping rule (through the
     roster's study) and what each arm of each case is launched with. manifests: {case_id: {"A":
     digest, "B": digest}} as the runner computes them."""
@@ -296,8 +374,35 @@ def lock(store, study_id, split, manifests, pilot_study_id=""):
                           + (f"; these can detect {points:.1f} points" if points else ""))
     elif pilot_study_id:
         raise Refused("a pilot has no pilot of its own")
+    fits(store, record, roster["study"], max_replies or attempt_limits()["max_replies"])
     store.put("lock", name, record)
     return record
+
+
+def fits(store, record, study, max_replies):
+    """Refuses a plan that cannot finish inside the study's token ceiling, at the larger of the
+    past sessions' tokens per attempt and what its pilot used."""
+    attempts = study["pilot_attempts" if record["split"] == "development" else "attempts"]
+    runs = len(record["cases"]) * attempts * len(ARMS)
+    each = study["budget"]["new_tokens"]
+    piloted = store.trials(record["pilot_study_id"]) if record["pilot_study_id"] else []
+    if piloted:
+        each = max(each, math.ceil(sum(map(new_tokens, piloted)) / len(piloted)))
+    ceiling = token_ceiling(study, record["split"], max_replies)
+    if runs * each > ceiling:
+        raise Refused(f"this plan cannot finish: {runs} attempts at {each} new tokens each need {runs * each},"
+                      f" over the study's ceiling of {ceiling}")
+
+
+# How `stopped` names each of one attempt's limits.
+LIMIT_STOPS = {"model_replies": "limit:model-replies", "tool_requests": "limit:tool-requests",
+               "seconds": "limit:time"}
+
+
+def limits_hit(records):
+    """How many attempts each limit stopped, lost and replaced ones too."""
+    stopped = collections.Counter(record.get("stopped") for record in records)
+    return {"attempts": len(records), **{name: stopped[why] for name, why in LIMIT_STOPS.items()}}
 
 
 def requirement(store, record, study):
@@ -306,7 +411,8 @@ def requirement(store, record, study):
     planning = study["planning"]
     variance = planning_variance(planning["between_variance"], planning["within_variance"], study["attempts"])
     found = {"variance": variance, "families": families_needed(variance, study["detectable_gain_points"], study["limits"]),
-             "pilot_families": 0, "why": None}
+             "pilot_families": 0, "why": None, "pilot_verdicts_from_a_person": 0,
+             "pilot_attempts_awaiting_a_person": 0, "pilot_limits_hit": limits_hit([])}
     pilot_id = record["pilot_study_id"]
     pilot = store.get("lock", store.name_for(pilot_id)) if pilot_id else None
     if pilot is None or pilot["split"] != "development" or pilot["roster_digest"] != record["roster_digest"]:
@@ -314,15 +420,24 @@ def requirement(store, record, study):
         return found
     if pilot["treatment"] != record["treatment"]:
         raise Refused("the pilot tried a different change")
-    rows = []
-    for case_id, records in grouped(pilot, store.trials(pilot_id)).items():
-        judged = [[v for v in seats(records, study["pilot_attempts"])[0][arm] if v is not None] for arm in ARMS]
+    rows, ledger = [], store.trials(pilot_id)
+    given = verdicts(store, pilot_id, ledger)
+    found["pilot_limits_hit"] = limits_hit(ledger)
+    for case_id, records in grouped(pilot, ledger).items():
+        seated, _, by_person = seats(records, study["pilot_attempts"], given)
+        found["pilot_verdicts_from_a_person"] += sum(by_person.values())
+        found["pilot_attempts_awaiting_a_person"] += sum(
+            r is not None and is_open(r) and contracts.digest(r) not in given
+            for _, r in places(records, study["pilot_attempts"]))
+        judged = [[v for v in seated[arm] if v is not None] for arm in ARMS]
         if all(len(values) == study["pilot_attempts"] for values in judged):
             rows.append((sum(judged[0]), len(judged[0]), sum(judged[1]), len(judged[1])))
     found["pilot_families"] = len(rows)
     if len(rows) < study["development"]:
         found["why"] = (f"the variance was not recalculated: {len(rows)} of {study['development']} pilot families"
                         " have every attempt judged")
+        if found["pilot_attempts_awaiting_a_person"]:
+            found["why"] += f"; {found['pilot_attempts_awaiting_a_person']} attempts await a person's verdict"
         return found
     parts = variance_parts(rows)
     piloted = planning_variance(parts["between"], parts["within_a"] + parts["within_b"], study["attempts"])
@@ -373,11 +488,14 @@ def report(store, study_id):
                 (member["set"], member["weight"], member["relevance"]):
             raise Refused("a case does not match its place in the roster")
         cases[case_id] = case
-    by_case = grouped(record, store.trials(study_id))
-    seated, unrecorded = {}, 0
+    ledger = store.trials(study_id)
+    by_case, given = grouped(record, ledger), verdicts(store, study_id, ledger)
+    seated, unrecorded, by_person = {}, 0, dict.fromkeys(ARMS, 0)
     for case_id in sorted(cases):
-        seated[case_id], lost = seats(by_case.get(case_id, []), study["attempts"])
+        seated[case_id], lost, judged = seats(by_case.get(case_id, []), study["attempts"], given)
         unrecorded += lost
+        for arm in ARMS:
+            by_person[arm] += judged[arm]
 
     main = [c for c in sorted(cases) if cases[c]["set"] == "main"]
     unrelated = [c for c in sorted(cases) if cases[c]["relevance"] == "unrelated"]
@@ -417,9 +535,7 @@ def report(store, study_id):
 
     # Unrelated families are a check for harm, not a sample of a population: each counts once.
     off = {"observed": read(unrelated, weighted=False), "worst": read(unrelated, WORST, weighted=False)}
-    # Where nothing got worse, resampling cannot see a loss at all. So "no harm" also needs enough
-    # families that even a run with none rules out losing this share of them.
-    floor = math.ceil(math.log(limits["alpha"] / 2) / math.log(1 - limits["off_target_points"] / 100))
+    floor = unrelated_needed(limits)
     judged_unrelated = sum(difference(seated[c]) is not None for c in unrelated)
     regression = side(off["observed"]) == "harm"
     no_harm = bool(judged_unrelated >= floor and not unrecorded and off["worst"]["low"] is not None
@@ -470,6 +586,8 @@ def report(store, study_id):
     return {
         "study_id": study_id, "population": study["population"], "judge": "off",
         "decision": decision, "no_claim_because": why,
+        "verdicts_from_a_person": {**by_person, "pilot": required["pilot_verdicts_from_a_person"]},
+        "pilot_limits_hit": required["pilot_limits_hit"],
         "rollout": {"blockers": blockers, "note": "nothing is ever enabled by this report"},
         "success": {"with_and_without": success, "difference_points": observed,
                     "worst_case": worst, "best_case": best, "missing_verdicts": missing,

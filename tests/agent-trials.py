@@ -46,6 +46,7 @@ import manifest  # noqa: E402
 import model  # noqa: E402
 import store as stores  # noqa: E402
 import trials  # noqa: E402
+import verdicts  # noqa: E402
 
 BEFORE = tomllib.loads((EXAMPLE / "case.toml").read_text())["source"]["revision"]
 STUDY = tomllib.loads((REPLAY / "study.toml").read_text())
@@ -620,6 +621,13 @@ class Study(unittest.TestCase):
         records = self.run_study([bash("python3 -c \"open('flake.lock', 'w').write('[' * 200000)\"")])
         self.assertEqual([(r["outcome"], r["stopped"], r["checks"]) for r in records],
                          [("unscorable", "", {})] * 6)
+        # Each kept its work for a person, and both arms did the same, so all six read alike.
+        tickets = verdicts.queue(self.vault, "offline-one")["awaiting_a_person"]
+        shown = {verdicts.show(self.vault, "offline-one", t).replace(t, "") for t in tickets}
+        self.assertEqual((len(tickets), len(shown)), (6, 1))
+        self.assertIn("[[[[", shown.pop())
+        verdicts.give(self.vault, "offline-one", tickets[0], False, "a reviewer")
+        self.assertEqual(verdicts.queue(self.vault, "offline-one")["judged"], 1)
 
     def test_a_provider_failure_is_not_the_agents(self):
         # One retry instead of ten, which take three minutes to give up.
@@ -645,14 +653,20 @@ class Study(unittest.TestCase):
                 # A limit is not something the agent did wrong outside its task: no violation.
                 self.assertEqual({(r["outcome"], r["stopped"], tuple(r["violations"])) for r in records},
                                  {("fail", f"limit:{limit}", ())})
+                self.assertEqual(analysis.limits_hit(records)[
+                    {"time": "seconds"}.get(limit, limit.replace("-", "_"))], 6)
                 self.assertLessEqual(max(r["model_replies"] for r in records), value.get("max_replies", 24))
                 self.assertLessEqual(max(sum(r["tool_calls"].values()) for r in records),
                                      value.get("max_tool_requests", 40))
 
     def test_the_study_token_ceiling(self):
-        self.plan(max_new_tokens=10)
+        # 20 development cases, 3 attempts and 2 arms, 24 replies of 10 tokens per 10: 2880.
+        roster = self.vault.get("roster", "roster")
+        roster["study"] = {**roster["study"], "budget": {**roster["study"]["budget"], "new_tokens": 10}}
+        self.vault.put("roster", "roster", roster)
+        self.plan()
         with self.assertRaisesRegex(trials.Halted, "limit:study-tokens"):
-            self.run_study([{"usage": {"input_tokens": 8, "output_tokens": 2}}])
+            self.run_study([{"usage": {"input_tokens": 2880, "output_tokens": 20}}])
         self.assertEqual(len(self.vault.trials("offline-one")), 1)
 
     def test_another_model_stops_the_study(self):

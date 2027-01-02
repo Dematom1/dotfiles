@@ -634,6 +634,19 @@ class Storage(Temp):
             self.assertFalse((root / "store.json").exists())
 
 
+    def test_purging_a_case_or_a_study_takes_what_a_person_was_shown(self):
+        """Intent, from the ask: what the person must see is kept encrypted and expiring."""
+        vault = self.open_store(backup_exclusion=lambda _: None)
+        for name in ("study-case1-ticket1", "study-case2-ticket2", "other-case1-ticket3"):
+            vault.put("evidence", name, {"open": ["private words"]})
+            vault.put("verdict", name, {"passed": True})
+        self.assertNotIn(b"private words", (self.temp / "store/evidence/study-case1-ticket1.enc").read_bytes())
+        stores.purge(self.temp / "store", name="case1")
+        self.assertEqual((vault.names("evidence"), vault.names("verdict")), (["study-case2-ticket2"],) * 2)
+        stores.purge(self.temp / "store", name="study")
+        self.assertEqual((vault.names("evidence"), vault.names("verdict")), ([], []))
+
+
 class Reading(Temp):
     def problems(self, text, name="c1"):
         return reader.read_session(self.log("t1", name, text), "t1").problems
@@ -993,6 +1006,17 @@ class Sampling(Temp):
         self.assertTrue(any("relevance is unlabelled" in s for s in short))
 
 
+    def test_the_unseen_set_needs_enough_unrelated_families_to_see_a_loss(self):
+        """Intent, from the ask: at least 72 unrelated families are drawn, and fewer are reported."""
+        tasks = self.population(300)
+        for unrelated, short in ((150, []), (60, ["not enough independent cases: unrelated has 60 of 72"])):
+            with self.subTest(unrelated=unrelated):
+                # The pilot takes its own ten unrelated families first.
+                labels = {f"t{n:04d}": "unrelated" if n < unrelated + 10 else "relevant" for n in range(300)}
+                found = self.sample(tasks, labels=labels)["summary"]["shortfalls"]
+                self.assertEqual([s for s in found if "unrelated has" in s], short)
+
+
 class Command(Temp):
     """The real command, in its sandbox."""
 
@@ -1040,6 +1064,19 @@ class Command(Temp):
         self.run_cli("sample", *inputs, "--development", "t0000")
         self.assertIn("sealed", self.run_cli("sample", *inputs, "--since", "2099-01-01", ok=False))
         self.run_cli("purge", "--all")
+        self.assertFalse((self.temp / "store").exists())
+
+    def test_requests_to_label_show_the_request_and_nothing_of_its_outcome(self):
+        """Intent, from the ask: relevance is set from the request, before outcomes."""
+        tasks = self.population(3, n1={"closed_reason": "abandoned"})
+        export = self.write(self.temp / "tasks.jsonl", lines(tasks.values()))
+        labels = self.write(self.temp / "labels.json", json.dumps({"t0002": "unrelated"}))
+        said = self.run_cli("requests", "--tasks", str(export), "--sessions", str(self.sessions),
+                            "--labels", str(labels))
+        found = [json.loads(line) for line in said.splitlines()]
+        self.assertEqual(sorted((f["task_id"], f["request"]) for f in found),
+                         [("t0000", request(0)), ("t0001", request(1))])
+        self.assertEqual({key for f in found for key in f}, {"task_id", "request"})
         self.assertFalse((self.temp / "store").exists())
 
     def test_it_refuses_to_run_where_the_network_is_reachable(self):

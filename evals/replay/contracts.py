@@ -36,6 +36,13 @@ SHAPES = {
         "case_digest": str, "grader_digest": str, "reviewer": str, "privacy": bool,
         "fidelity": bool,
     },
+    # What a person is shown of an attempt the checks left open. Nothing in it names the arm.
+    "replay-evidence/1": {"case_id": str, "case_digest": str, "open": list, "changes": list},
+    # A person's answer for one such attempt. `attempt` is the digest of its trial record.
+    "replay-verdict/1": {
+        "study_id": str, "attempt": str, "case_id": str, "case_digest": str, "grader_digest": str,
+        "passed": bool, "reviewer": str,
+    },
     # One attempt. Every started attempt is recorded, whatever happened to it.
     "replay-trial/1": {
         "study_id": str, "case_id": str, "case_digest": str, "grader_digest": str, "arm": str, "attempt": int,
@@ -49,8 +56,9 @@ SHAPES = {
 OPTIONAL = {
     # stopped: why an attempt ended early ("" when it did not); violations holds only what the
     # agent did. retries: requests the command line sent again. wrong_calls: tool calls that
-    # returned an error. date: the calendar date the agent was told.
-    "replay-trial/1": {"stopped": str, "retries": int, "wrong_calls": int, "date": str},
+    # returned an error. date: the calendar date the agent was told. evidence: the digest of what
+    # a person is shown when the checks left the attempt open.
+    "replay-trial/1": {"stopped": str, "retries": int, "wrong_calls": int, "date": str, "evidence": str},
 }
 
 

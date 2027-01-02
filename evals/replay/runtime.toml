@@ -8,7 +8,5 @@ max_replies = 24
 max_tool_requests = 40
 seconds = 600
 
-# The whole study: input, output and cache writes of every attempt together.
-max_new_tokens = 20_000_000
 # This many lost attempts in a row stops the study: something is broken, not unlucky.
 max_lost_in_a_row = 3

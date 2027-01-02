@@ -4,7 +4,8 @@
 population = "mix"            # "mix": every eligible family; "target": relevant ones only
 detectable_gain_points = 10
 main = 140                    # independent test families in the primary comparison
-diagnostic = 40               # further families, unrelated work first, reported apart
+diagnostic = 72               # further families, unrelated work first, reported apart; the unseen set
+                              # needs this many unrelated ones, the fewest that can show no 5 point loss
 development = 20              # the pilot: everything tuning may look at
 pilot_attempts = 3
 attempts = 2
@@ -25,11 +26,10 @@ off_target_points = 5         # unrelated work's lower bound must stay above min
 cost_increase = 0.10          # more tokens or time per success than this is flagged
 
 # A scenario for `just replay plan`: the mean of the first ten replies of 297 past Sonnet 5.6
-# sessions, the failure suite's time per run, and the ceilings of one attempt.
+# sessions and the failure suite's time per run. The token figures also set the study's ceiling:
+# every planned attempt at runtime.toml's reply limit.
 [budget]
 replies = 10
 new_tokens = 118416           # input, cache writes and output
 cache_read_tokens = 788717
 seconds = 30
-limit_replies = 24
-limit_seconds = 600
