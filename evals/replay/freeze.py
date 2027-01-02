@@ -119,9 +119,61 @@ def block_of(text, starts):
     return "".join(lines[at[0]:end])
 
 
-def treatment_of(spec, files, reasons):
+def bundle(folder, spec, key, reasons):
+    """The files of a skill or server, read from the definition's own folder."""
+    root = folder / str(spec.get(key, "\0"))
+    found = []
+    inside = root.resolve().is_relative_to(folder.resolve()) and root.exists()
+    for path in sorted(root.rglob("*") if inside and root.is_dir() else [root] if inside else []):
+        if path.is_symlink():
+            reasons.append("symlink-escape")
+        elif path.is_file():
+            data = path.read_bytes()
+            if b"\0" in data or path.stat().st_size > reader.MAX_LINE:
+                reasons.append("binary-input")
+                continue
+            name = path.relative_to(root).as_posix() if root.is_dir() else path.name
+            found.append({"path": name, "mode": "100755" if path.stat().st_mode & 0o111 else "100644",
+                          "text": data.decode(errors="replace")})
+    if not found:
+        reasons.append("treatment-missing")
+    return found
+
+
+def capability(spec, folder, files, tools, replacements, reasons):
+    """A skill, tool or MCP server with everything the runner needs of it, so that the case's
+    digest and its review cover those bytes too."""
+    kind = spec["kind"]
+    name = spec.get("program" if "program" in spec else "name", "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        reasons.append("treatment-missing")
+    if kind == "tool" and "program" not in spec:
+        if name not in tools:
+            reasons.append("treatment-missing")
+        return {"kind": kind, "name": name}
+    entries = bundle(folder, spec, "file" if kind == "tool" else "folder", reasons)
+    for entry in entries:
+        entry["text"] = privacy.substitute(entry["text"], replacements)
+    if kind == "tool":
+        return {"kind": kind, "program": name, "text": entries[0]["text"] if entries else ""}
+    if kind == "skill":
+        if not any(entry["path"] == "SKILL.md" for entry in entries):
+            reasons.append("treatment-missing")
+        if any(f["path"].startswith(f".claude/skills/{name}/") for f in files):
+            reasons.append("treatment-duplicated")
+        return {"kind": kind, "name": name, "files": entries}
+    command = spec.get("command")
+    if not (isinstance(command, list) and command and all(isinstance(word, str) for word in command)):
+        reasons.append("treatment-missing")
+        command = []
+    return {"kind": kind, "name": name, "files": entries,
+            "command": [privacy.substitute(word, replacements) for word in command]}
+
+
+def treatment_of(spec, folder, files, tools, replacements, reasons):
+    if spec.get("kind") in ("skill", "tool", "mcp"):
+        return capability(spec, folder, files, tools, replacements, reasons)
     if spec.get("kind") != "instruction":
-        # A skill, tool or MCP server is pinned by the runner's manifest; only blocks are files.
         reasons.append("unsupported-treatment")
         return spec
     target = next((f for f in files if f["path"] == spec.get("file") and f["mode"] != "120000"), None)
@@ -210,7 +262,8 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
     terms = [term for term, _ in replacements] + binding.get("terms", [])
     for f in files:
         f["text"] = privacy.substitute(f["text"], replacements)
-    treatment = treatment_of(definition["treatment"], files, reasons)
+    treatment = treatment_of(definition["treatment"], folder, files, definition["environment"]["tools"],
+                             replacements, reasons)
     request = privacy.substitute(definition["request"].strip(), replacements)
     decisions = [privacy.substitute(d, replacements) for d in definition["prior_decisions"]]
 
@@ -227,6 +280,10 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
     outgoing = {"request": request, "decisions": "\n".join(decisions),
                 "environment": json.dumps(definition["environment"])}
     outgoing.update({f"file:{f['path']}": f["path"] + "\n" + f["text"] for f in files})
+    if treatment.get("kind") != "instruction":
+        outgoing["treatment"] = json.dumps(treatment, ensure_ascii=False)
+        outgoing.update({f"treatment:{f['path']}": f["path"] + "\n" + f["text"] for f in treatment.get("files", [])})
+        outgoing["treatment:program"] = treatment.get("text", "")
     reasons.extend(f"privacy:{kind}:{place}" for place, kind in privacy.scan(outgoing, terms))
 
     everything = "\n".join(outgoing.values())

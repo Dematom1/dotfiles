@@ -28,6 +28,7 @@ test_commands:
         "tests/agent-eval.py",
         "tests/agent-replay.py",
         "tests/agent-replay-report.py",
+        "tests/agent-trials.py",
         "tests/regressions.sh",
         "tests/pin-downgrade.sh"
       ]

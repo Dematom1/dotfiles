@@ -970,6 +970,8 @@ instructions, shell, skills, and hooks in this checkout. See
 
 `just replay` builds private, encrypted replay cases from real agent work on this
 Mac and reports studies of them, without calling a model. A daily launchd job deletes expired cases.
+`just replay-trial` runs paired trials of one change on those cases, offline
+only.
 See [evals/replay/README.md](evals/replay/README.md).
 
 ## Key bindings
@@ -1009,7 +1011,7 @@ dotfiles/
 ├── justfile             # bootstrap, update, skills, and checks
 ├── tests/               # focused configuration regressions
 ├── evals/agent/         # recurring agent failures, replayed through Claude Code
-├── evals/replay/        # private cases from real agent work and their reports
+├── evals/replay/        # private cases from real agent work, offline trials and reports
 ├── .agents/             # shared skill source and provenance
 ├── nvim/ zsh/ ghostty/ atuin/ direnv/ git/ yazi/ bat/
 ├── aerospace/ sketchybar/ karabiner/

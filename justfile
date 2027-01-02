@@ -71,6 +71,11 @@ eval-show run:
 replay *args:
     @python3 evals/replay/cli.py "$@"
 
+# Run a replay study's trials offline: just replay-trial <command> (evals/replay/README.md).
+[positional-arguments]
+replay-trial *args:
+    @python3 evals/replay/trials.py "$@"
+
 # Reinstall every skill source declared in agent-tooling.json (`just rebuild`
 # installs only missing ones and removes undeclared skills). Then run
 # `just check-skills`.
@@ -193,6 +198,7 @@ check-regressions:
     ./tests/agent-eval.py
     ./tests/agent-replay.py
     ./tests/agent-replay-report.py
+    ./tests/agent-trials.py
     ./tests/regressions.sh
     ./tests/pin-downgrade.sh
 

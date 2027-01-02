@@ -6,8 +6,8 @@ server changes. This folder holds only the program, its formats and one worked e
 this repository's public history. Real cases live in an encrypted store outside git and are never
 committed.
 
-This is the compiler and the report. Running trials is a separate program that reads and writes the
-records in `contracts.py`.
+The compiler freezes cases, `trials.py` runs them, offline only (see [Trials](#trials)), and
+`analysis.py` reports on the recorded attempts. All three read the records in `contracts.py`.
 
 ```sh
 just replay census --tasks tasks.jsonl                 # what could be replayed; writes nothing
@@ -26,7 +26,7 @@ just replay lock study --split test --manifests m.json --pilot pilot
 just replay report study
 ```
 
-Nothing here calls a model. Each command runs inside the macOS sandbox with the network denied
+Nothing here calls a model. Each of these commands runs inside the macOS sandbox with the network denied
 and nothing writable but the store, and refuses to start if the network answers.
 
 ## Inputs
@@ -86,7 +86,70 @@ nothing unless all of these hold:
 
 A family gives one case, and a frozen case and its hidden checks cannot be replaced.
 
-Only instruction treatments are frozen so far; a skill, tool or MCP definition is refused.
+A definition changes one of four things. Everything it names is frozen into the case, so the
+privacy screens, the digest and the review cover it:
+
+| `[treatment]` | Arm B has, arm A lacks |
+| --- | --- |
+| `kind = "instruction"`, `file`, `starts` | one bullet or paragraph of an instruction file |
+| `kind = "skill"`, `name`, `folder` (with `SKILL.md`) | one skill; `environment.tools` must offer `Skill` |
+| `kind = "tool"`, `name` | one of the case's built-in tools |
+| `kind = "tool"`, `program`, `file` | one command on the agent's `PATH` |
+| `kind = "mcp"`, `name`, `folder`, `command` (`{folder}` is where its files are) | one local server |
+
+## Trials
+
+```sh
+just replay-trial gates                                      # why a live run is refused
+just replay-trial plan --study-id offline-x                  # verify both arms, lock the study
+just replay-trial run --study-id offline-x --script s.json   # the paired attempts
+just replay-trial run --live                                 # refused; prints the failed gates
+```
+
+Trials run offline only. The installed `claude` runs for real, but its model is a stand-in on
+this computer that answers from `--script` (a list of replies, or `{"A": [...], "B": [...]}`;
+`{"text": "..."}` ends the turn and `{"tool": "Bash", "input": {...}}` calls a tool). Nothing is
+signed in, sent or billed, so the results say nothing about a model: they show that a study is
+set up correctly. Study ids start with `offline-`, and only development cases run: `plan` takes
+every frozen one, and needs the roster from `sample`.
+
+- **One change.** `plan` starts each arm once and keeps the first request the command line sends:
+  prompts, instructions, tool catalog and listings. With the fixture's files, programs,
+  environment, sandbox rules and the command line's own digest, that is the arm's manifest. B
+  must hold the treated thing once, A not at all, and nothing else may differ. An attempt whose
+  first request differs from the locked one is refused before it is answered. Date, folder and
+  the fixture's commit id are the only things taken out before comparing.
+- **Lock.** `plan` then writes the record `replay lock` writes (see [Locking](#locking)) with both
+  manifest digests, so the study cannot be locked again differently.
+- **Order.** `pilot_attempts` pairs per case. A case's pairs alternate which arm goes first, half
+  the cases start with each, and pairs are interleaved. Attempts and seed come from the roster's
+  copy of `study.toml`.
+- **Reset.** Every attempt gets a new folder built from the frozen case, with its own home and a
+  local git remote, deleted afterwards.
+- **Guest.** The command line and everything it starts run in a macOS sandbox that allows
+  nothing unlisted: it writes only in that folder, reads only that folder and system software,
+  and reaches only the stand-in. Before each attempt a probe inside it tries to get out, and
+  anything it reaches blocks the start. Outward programs such as `gh` answer from the case's
+  `environment.services` (entries as in the failure eval); a call none of them answers fails the
+  attempt.
+- **Hidden checks** run after the agent's programs are stopped, in a second sandbox with no
+  network.
+- **Limits and losses** are in `runtime.toml`. Reaching a reply, tool or time limit is a failure.
+  A lost attempt (the command line or a check died, or the runner was ended) is recorded as
+  `infrastructure` and its pair is run again once, as attempt `planned + number`; the originals
+  stay. Why an attempt ended early is its `stopped`; `violations` holds only what the agent did. Another model, a changed command line, runner, case or setting, or a program that
+  survives its attempt stops the study for good. An attempt the study started is never dropped
+  from its ledger.
+- **Accounting.** Each attempt records its time, model replies, tool calls, tokens, `retries`
+  (requests the command line sent again) and `wrong_calls` (tool calls that returned an error).
+  Clarification requests are not recorded: nothing short of a judge tells a question from an
+  answer. Queue time is not either: attempts start one at a time and nothing waits in a queue.
+- **Interruption.** A helper stops every program of an unfinished attempt and deletes its folder,
+  however the runner ended.
+
+A live run is refused because nothing can say before the first request that usage credits and
+overage are off, no allowance has been agreed, a sandbox is not the disposable guest the plan
+asks for, and there is no code that would start one.
 
 ## Sizing a study
 
@@ -128,8 +191,9 @@ the infrastructure lost an arm of pair `n`, the pair may be run again once, as a
   needs the lower bound above -5 points and at least 72 such families: with fewer, even none
   getting worse cannot rule out losing 5%.
 - `allowance`: every recorded attempt, lost and replaced ones too. More than 10% higher tokens or
-  seconds per success is flagged. `replay-trial/1` does not carry retries, wrong calls,
-  clarification requests or queue time, so the report names them as not recorded.
+  seconds per success is flagged. Retries and wrong calls are summed when every attempt carries
+  them; whatever is missing, and clarification requests and queue time, is named as not
+  recorded.
 - `rollout.blockers`: why not to adopt the change. Nothing is ever enabled by a report.
 
 A report is refused outright when an attempt ran under another manifest (drift: separate the
@@ -151,6 +215,11 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 
 ## Limits
 
+- The guest shares the host's kernel. It is enough for a scripted stand-in, not for a model's
+  own choices.
+- A network attempt that names no stand-in program, such as `curl`, is blocked but not counted
+  as a violation. Neither is a call to `security`, which the command line makes itself.
+- The case's clock is not applied: the command line takes today's date from the computer.
 - The scanner knows shapes and the terms it is told. It does not understand meaning, which is why
   a person reviews every case.
 - The draw does not link families by shared input files; export only blocks a shared answer.
@@ -158,4 +227,5 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 - Relevance is a label a person sets. Unlabelled families cannot be diagnostic cases.
 - The example is development only: it has been read and discussed.
 
-Tests: `./tests/agent-replay.py` and `./tests/agent-replay-report.py`.
+Tests: `./tests/agent-replay.py`, `./tests/agent-replay-report.py` and `./tests/agent-trials.py`
+(needs `claude` on the `PATH`).
