@@ -389,6 +389,9 @@ class Reading(Temp):
         self.assertEqual(self.problems(claude_log("c1", "why?", calls=(), done=False)), set())
         self.assertEqual(self.problems(claude_log("c1", "stop", answered=False, done=False)), set())
         self.assertEqual(self.problems(pi_log("01ab", "list"), "2026-12-25_01ab"), set())
+        # Listing secret names returns no value, so such work stays in the population.
+        listing = (("Bash", {"command": "infinitary-secrets-axi"}),)
+        self.assertEqual(self.problems(claude_log("c1", "which keys are kept?", calls=listing)), set())
 
     def test_broken_or_private_sessions_are_named(self):
         good = claude_log("c1", "fix it")
@@ -400,8 +403,18 @@ class Reading(Temp):
         self.assertEqual(self.problems(good + "{half\n"), {"unreadable-record"})
         self.assertEqual(self.problems(claude_log("c1", "mail", calls=(("Bash", {"command": "hey box imbox"}),))),
                          {"private-source"})
+        self.assertEqual(self.problems(claude_log("c1", "db", calls=(("Bash", {"command": "psql"}),))),
+                         {"private-source"})
         self.assertEqual(self.problems(claude_log("c1", "env", calls=(("Read", {"file_path": "/x/.env"}),))),
                          {"secret-file"})
+
+    def test_an_oversized_record_is_reported_as_the_cause_of_the_open_call_it_hides(self):
+        records = [json.loads(line) for line in claude_log("c1", "look at the picture").splitlines()]
+        records[2]["message"]["content"][0]["content"] = "A" * (reader.MAX_LINE + 1)
+        log = self.log("t1", "c1", lines(records[:3] + [{**records[1], "uuid": "later"}, {**records[2], "uuid": "r9"}]
+                                         + records[3:]))
+        session = reader.read_session(log, "t1")
+        self.assertEqual(population.screen(session), "oversize-record")
 
     def test_a_task_export_with_free_text_is_refused(self):
         path = self.write(self.temp / "tasks.jsonl", lines([{**task(1), "goal": "words"}]))
@@ -440,8 +453,8 @@ class Sampling(Temp):
         roster = self.sample(tasks, study=study, labels=labels, development=["t0013"])
         again = self.sample(dict(reversed(tasks.items())), study=study, labels=labels, development=["t0013"])
         self.assertEqual(roster, again)
-        self.assertNotEqual(roster["test_seal"],
-                            self.sample(tasks, study={**study, "seed": "another"}, labels=labels)["test_seal"])
+        reseeded = self.sample(tasks, study={**study, "seed": "another"}, labels=labels, development=["t0013"])
+        self.assertNotEqual(roster["test_seal"], reseeded["test_seal"])
         split = {}
         for member in roster["members"]:
             for task_id in member["tasks"]:

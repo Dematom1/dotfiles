@@ -37,7 +37,9 @@ def screen(session):
     no-tool work passes: success is not asked."""
     if session is None:
         return "no-request"
-    return min(session.problems) if session.problems else None
+    # A record too long or unreadable to screen is why its call then looks unanswered.
+    causes = ("oversize-record", "unreadable-record")
+    return min(session.problems, key=lambda p: (p not in causes, p)) if session.problems else None
 
 
 def census(tasks, sessions, registered=None):

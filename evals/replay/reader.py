@@ -12,11 +12,12 @@ TASK_COLUMNS = {"task_id", "key", "project_key", "parent_id", "kind", "status", 
 # A longer record is usually a pasted file or blob, which is not screened line by line.
 MAX_LINE = 1 << 20
 
-# Programs and tools that read private mail, chat, documents or secret stores.
+# Programs and tools that read private mail, chat, documents or secret stores. Infinitary's secrets
+# command is not one: it lists names and never returns a value.
 PRIVATE_COMMAND = re.compile(
     r"(?:^|[;&|(\n]\s*)(?:(?:sudo|rtk|env)\s+)?"
-    r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|infinitary-secrets-axi|pg-axi|psql)(?=\s)")
-PRIVATE_TOOL = re.compile(r"(?i)gmail|slack|google_?drive|calendar|notion|secret|postgres")
+    r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|pg-axi|psql)(?![\w.-])")
+PRIVATE_TOOL = re.compile(r"(?i)gmail|slack|google_?drive|calendar|notion|postgres")
 PRIVATE_FILE = re.compile(r"(?:^|/)(?:\.env[^/]*|[^/]*\.(?:tfvars|tfstate|pem|key|p12)|\.secrets)$")
 
 
