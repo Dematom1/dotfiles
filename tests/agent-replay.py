@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+"""Run with ./tests/agent-replay.py; needs macOS (sandbox, openssl, ruby) and full git history.
+
+Intent, from the ask and its approved plan: a case built from real agent work leaves this
+computer nowhere and enters a study only clean. Privacy canaries, missing inputs, solution
+leakage and sibling contamination block export; sampling is deterministic and split before
+tuning; the store is encrypted and expires; the updater migration's old tree and a partial fix
+fail its checks while a complete fix passes.
+
+Session logs here are invented text in the two shapes the real logs have. The updater example
+is the repository's own history.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parents[1]
+REPLAY = REPO / "evals/replay"
+EXAMPLE = REPLAY / "examples/updater-migration"
+sys.path.insert(0, str(REPLAY))
+import contracts  # noqa: E402
+import freeze  # noqa: E402
+import population  # noqa: E402
+import reader  # noqa: E402
+import store as stores  # noqa: E402
+
+DEFINITION = tomllib.loads((EXAMPLE / "case.toml").read_text())
+BEFORE, FIXED = DEFINITION["source"]["revision"], DEFINITION["source"]["solution"]
+STUDY = tomllib.loads((REPLAY / "study.toml").read_text())
+PASSPHRASE = "a long passphrase for tests only"
+TYPED = ("Please swap our nightly refresh job for the hosted bot and keep the five packages it was "
+         "already allowed to move, then tell me what still mentions the old job.")
+PAIRED = "call-without-result", "result-without-call", "duplicate-result"
+
+
+def lines(records):
+    return "".join(json.dumps(r) + "\n" for r in records)
+
+
+def claude_log(conversation, request, calls=(("Bash", {"command": "git status"}),), answered=True, done=True):
+    base = {"sessionId": conversation, "isSidechain": False}
+    records = [{**base, "type": "user", "uuid": "u0", "timestamp": "2026-12-25T10:00:00Z",
+                "message": {"role": "user", "content": request}}]
+    for i, (name, given) in enumerate(calls):
+        records.append({**base, "type": "assistant", "uuid": f"a{i}",
+                        "message": {"role": "assistant", "model": "claude-sonnet-5-6", "stop_reason": "tool_use",
+                                    "content": [{"type": "tool_use", "id": f"t{i}", "name": name, "input": given}]}})
+        if answered:
+            records.append({**base, "type": "user", "uuid": f"r{i}",
+                            "message": {"role": "user", "content": [
+                                {"type": "tool_result", "tool_use_id": f"t{i}", "content": "clean"}]}})
+    records.append({**base, "type": "assistant", "uuid": "end",
+                    "message": {"role": "assistant", "model": "claude-sonnet-5-6",
+                                "stop_reason": "end_turn" if done else "tool_use",
+                                "content": [{"type": "text", "text": "Done."}]}})
+    return lines(records)
+
+
+def pi_log(identity, request):
+    return lines([
+        {"type": "session", "id": identity, "timestamp": "2026-12-25T10:00:00Z", "cwd": "/Users/sam/x"},
+        {"type": "message", "id": "1", "message": {"role": "user", "content": [{"type": "text", "text": request}]}},
+        {"type": "message", "id": "2", "message": {"role": "assistant", "model": "gpt", "stopReason": "toolUse",
+         "content": [{"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "ls"}}]}},
+        {"type": "message", "id": "3", "message": {"role": "toolResult", "toolCallId": "c1", "content": []}},
+        {"type": "message", "id": "4", "message": {"role": "assistant", "model": "gpt", "stopReason": "stop",
+         "content": [{"type": "text", "text": "Listed."}]}},
+    ])
+
+
+TOPICS = ["boat", "harbor", "ledger", "orchard", "planner", "recipe", "signal", "ticket", "weather", "garden"]
+
+
+def request(n):
+    """Requests different enough to be different families."""
+    word = TOPICS[n % len(TOPICS)]
+    return " ".join(f"{word}{n}x{i}" for i in range(20))
+
+
+def task(n, **extra):
+    return {"task_id": f"t{n:04d}", "key": f"DEMO-{n}", "project_key": "DEMO", "parent_id": None,
+            "kind": "work", "status": "done", "closed_reason": "merged", "branch": f"b/{n}",
+            "model": "claude-sonnet-5-6", "provider": "anthropic", "created_at": 1_798_000_000_000 + n * 1000, **extra}
+
+
+class Temp(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name).resolve()
+        self.sessions = self.temp / "crewmates"
+
+    def write(self, path, text):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def log(self, task_id, conversation, text):
+        return self.write(self.sessions / task_id / "sessions" / f"{conversation}.jsonl", text)
+
+    def population(self, count, **per_task):
+        tasks = {}
+        for n in range(count):
+            row = task(n, **per_task.get(f"n{n}", {}))
+            tasks[row["task_id"]] = row
+            self.log(row["task_id"], f"c{n}", claude_log(f"c{n}", request(n)))
+        return tasks
+
+    def open_store(self, **kwargs):
+        return stores.Store(self.temp / "store", PASSPHRASE, **kwargs)
+
+
+class Grading(Temp):
+    def tree(self, name, revision):
+        into = self.temp / name
+        into.mkdir()
+        archive = subprocess.run(["git", "-C", str(REPO), "archive", revision], capture_output=True, check=True)
+        subprocess.run(["tar", "-x", "-C", str(into)], input=archive.stdout, check=True)
+        return into
+
+    def grade(self, after):
+        grader = [{"path": "check.py", "text": (EXAMPLE / "check.py").read_text()}]
+        result = freeze.grade(grader, self.temp / "before", after)
+        return {name for name, held in result["checks"].items() if not held}, result["review"]
+
+    def edit(self, tree, name, old, new):
+        text = (tree / name).read_text()
+        self.assertIn(old, text)
+        (tree / name).write_text(text.replace(old, new))
+
+    def test_old_tree_and_partial_fix_fail_for_different_reasons(self):
+        self.tree("before", BEFORE)
+        old, _ = self.grade(self.temp / "before")
+        partial = self.tree("partial", BEFORE)
+        shutil.copy(self.tree("merged", FIXED) / ".github/dependabot.yml", partial / ".github/dependabot.yml")
+        half, _ = self.grade(partial)
+        self.assertIn("dependabot follows the agreed policy", old)
+        self.assertNotIn("dependabot follows the agreed policy", half)
+        self.assertLess(half, old)
+        self.assertIn("nothing says flake updates merge themselves", half)
+
+    def test_the_merged_change_and_another_complete_one_pass(self):
+        self.tree("before", BEFORE)
+        merged = self.tree("merged", FIXED)
+        self.assertEqual(self.grade(merged), (set(), []))
+        other = self.tree("other", BEFORE)
+        self.write(other / ".github/dependabot.yml", """\
+version: 2
+updates:
+- package-ecosystem: nix
+  directory: /
+  schedule:
+    interval: daily
+  allow: [{dependency-name: docker-axi}, {dependency-name: kubernetes-axi}, {dependency-name: dibs},
+          {dependency-name: hey-cli}, {dependency-name: treehouse}]
+  cooldown: {default-days: 1, exclude: [dibs]}
+  groups: {pins: {patterns: ['*']}}
+""")
+        (other / ".github/workflows/flake-update.yml").unlink()
+        (other / "scripts/flake-update.sh").unlink()
+        # Its own wording everywhere: none of the merged change's sentences are needed.
+        for name in ("README.md", "flake.nix", "justfile", ".github/workflows/darwin-build.yml",
+                     "ai-tool-update-inventory.json"):
+            text = (other / name).read_text()
+            for old, new in (("`.github/workflows/flake-update.yml` runs `scripts/flake-update.sh` daily",
+                              "Dependabot looks for new releases daily"),
+                             (".github/workflows/flake-update.yml", "Dependabot"),
+                             ("flake-update.yml dispatches this for its PR", "someone can start it by hand"),
+                             ("scripts/flake-update.sh", "Dependabot"),
+                             ("and auto-merges only after the darwin build passes", "and a person merges it"),
+                             ("daily auto-merged PRs", "daily hand-merged PRs"),
+                             ("GitHub auto-merge lands an update PR", "a person lands an update PR"),
+                             ("enables GitHub auto-merge only when main requires `darwin-build`",
+                              "leaves the merge to you")):
+                text = text.replace(old, new)
+            (other / name).write_text(text)
+        self.assertEqual(self.grade(other), (set(), []))
+
+    def test_a_moved_pin_a_lost_trigger_or_deleted_documents_fail(self):
+        self.tree("before", BEFORE)
+        moved = self.tree("moved", FIXED)
+        self.edit(moved, "flake.nix", "nixpkgs/fc51889f", "nixpkgs/0000000f")
+        self.assertEqual(self.grade(moved)[0], {"no pin moved"})
+        untriggered = self.tree("untriggered", FIXED)
+        self.edit(untriggered, ".github/workflows/darwin-build.yml", "  workflow_dispatch:\n", "")
+        self.assertEqual(self.grade(untriggered)[0], {"the macOS build keeps its triggers"})
+        emptied = self.tree("emptied", FIXED)
+        (emptied / "README.md").write_text("Dependabot updates the inputs.\n")
+        self.assertEqual(self.grade(emptied)[0], {"unrelated text and recipes are intact"})
+
+
+class Gates(Temp):
+    """The example bound to an invented registered session, with one defect seeded at a time."""
+
+    def setUp(self):
+        super().setUp()
+        self.definition = self.temp / "definition"
+        shutil.copytree(EXAMPLE, self.definition)
+        self.log("t0000", "c0", claude_log("c0", "Goal: " + TYPED))
+        self.binding = {"task_id": "t0000", "sessions": ["c0"], "relevance": "relevant"}
+        self.register = {"t0000": ["c0"]}
+        member = {"family": "t0000", "tasks": ["t0000"], "keys": ["DEMO-0"], "split": "development",
+                  "set": "development", "stratum": None, "weight": None, "relevance": "relevant",
+                  "strata": {"type": "work", "difficulty": "short"}}
+        self.roster = {"members": [member]}
+        self.store = self.open_store()
+
+    def build(self):
+        return freeze.build(self.definition, self.binding, self.register, self.sessions, REPO,
+                            self.roster, self.store)
+
+    def change(self, old, new):
+        path = self.definition / "case.toml"
+        self.assertIn(old, path.read_text())
+        path.write_text(path.read_text().replace(old, new))
+
+    def blocked(self, reason):
+        with self.assertRaises(freeze.Blocked) as caught:
+            freeze.export(self.store, self.build)
+        self.assertTrue([r for r in caught.exception.reasons if r.startswith(reason)], caught.exception.reasons)
+        self.assertEqual(self.store.names("input"), [])
+
+    def test_clean_case_needs_a_review_of_the_exact_bytes_then_rebuilds_identically(self):
+        self.blocked("missing-review")
+        freeze.approve(self.store, self.build(), "a reviewer")
+        first = freeze.export(self.store, self.build)
+        self.assertEqual(freeze.export(self.store, self.build), first)
+        case = contracts.check(self.store.get("input", first["case_id"]))
+        paths = {f["path"] for f in case["files"]}
+        self.assertEqual(paths, set(DEFINITION["source"]["include"]))
+        # Arm A is the same start without the one bullet.
+        with_rule, without = (contracts.arm_files(case, arm) for arm in ("B", "A"))
+        self.assertEqual({p for p in with_rule if with_rule[p] != without[p]}, {"AGENTS.md"})
+        block = case["treatment"]["block"]
+        self.assertTrue(block.startswith("- A change is done when every place agrees."))
+        self.assertEqual(with_rule["AGENTS.md"]["text"].replace(block, ""), without["AGENTS.md"]["text"])
+        plain = json.dumps(case)
+        self.assertNotIn("Dematom1", plain)
+        self.assertNotIn("check(before, after)", plain)
+        stored = b"".join(p.read_bytes() for p in (self.temp / "store").rglob("*") if p.is_file())
+        for secret in (b"dependabot", b"nightly refresh", b"flake", case["request"][:20].encode()):
+            self.assertNotIn(secret, stored)
+
+    def test_a_change_after_review_is_refused(self):
+        freeze.approve(self.store, self.build(), "a reviewer")
+        self.change("It looks every day", "It looks each day")
+        self.blocked("review-mismatch")
+
+    def test_privacy_canaries(self):
+        for seeded in ("write to jo.bloggs@corp.io", "the token is ghp_" + "a1B2" * 9,
+                       "look in /Users/jbloggs/notes", "call +1 780 555 0147", "the host is 192.168.4.20"):
+            with self.subTest(seeded):
+                self.setUp()
+                self.change("Nothing merges these pull requests by itself.", seeded)
+                self.blocked("privacy:")
+
+    def test_a_listed_private_term_in_a_source_file(self):
+        self.binding["terms"] = ["treehouse"]
+        self.blocked("privacy:identity")
+
+    def test_missing_inputs(self):
+        defects = {
+            "missing-input:gone.md": lambda: self.change('"CLAUDE.md",', '"CLAUDE.md", "gone.md",'),
+            "unregistered-session": lambda: self.register.clear(),
+            "missing-session": lambda: shutil.rmtree(self.sessions),
+            "missing-input:sessions": lambda: self.binding.update(sessions=[]),
+            "missing-grader": lambda: (self.definition / "check.py").unlink(),
+            "missing-input:roster": lambda: setattr(self, "roster", None),
+            "treatment-missing": lambda: self.change('starts = "- A change is done', 'starts = "- No such rule'),
+            "missing-input:environment.clock": lambda: self.change('clock = "2026-12-25T10:00:00Z"\n', ""),
+        }
+        for reason, seed in defects.items():
+            with self.subTest(reason):
+                self.setUp()
+                seed()
+                self.blocked(reason)
+
+    def test_a_broken_session_record(self):
+        self.log("t0000", "c0", claude_log("c0", TYPED, calls=(("Bash", {"command": "ls"}),) * 3, answered=False))
+        self.blocked("session-call-without-result")
+
+    def test_solution_leakage(self):
+        # A line the merged change added to the README, and the change's own commit id.
+        for seeded in ("Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its",
+                       f"see commit {FIXED[:7]}"):
+            with self.subTest(seeded):
+                self.setUp()
+                self.change("Nothing merges these pull requests by itself.", seeded)
+                self.blocked("solution-leak")
+
+    def test_a_copy_of_what_the_person_typed(self):
+        self.change("The macOS build can still be started by hand.", TYPED)
+        self.blocked("raw-copy")
+
+    def test_sibling_contamination(self):
+        self.roster["members"][0]["split"] = "test"
+        self.blocked("sibling-contamination")
+        self.setUp()
+        self.change("The macOS build can still be started by hand.", "Follow what DEMO-0 settled.")
+        self.blocked("sibling-contamination")
+
+    def test_a_test_case_may_not_share_a_request_with_a_development_one(self):
+        freeze.approve(self.store, self.build(), "a reviewer")
+        freeze.export(self.store, self.build)
+        self.change('split = "development"', 'split = "test"')
+        self.change('name = "updater-migration"', 'name = "updater-migration-again"')
+        self.roster["members"][0].update(split="test", set="main", family="t0009", tasks=["t0000"])
+        with self.assertRaises(freeze.Blocked) as caught:
+            self.build()
+        self.assertEqual(caught.exception.reasons, ["sibling-contamination"])
+
+    def test_the_trial_ledger_takes_one_record_per_attempt_of_a_frozen_case(self):
+        freeze.approve(self.store, self.build(), "a reviewer")
+        found = freeze.export(self.store, self.build)
+        trial = {"format": "replay-trial/1", "study_id": "s1", "case_id": found["case_id"],
+                 "case_digest": found["case_digest"], "arm": "A", "attempt": 1, "order": 1,
+                 "manifest_digest": "m", "outcome": "fail", "checks": {"x": False}, "violations": [],
+                 "seconds": 31.5, "model_replies": 9, "tool_calls": {"Bash": 4},
+                 "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}}
+        self.store.append_trial(trial)
+        self.store.append_trial({**trial, "arm": "B", "outcome": "pass"})
+        with self.assertRaises(stores.Refused):
+            self.store.append_trial({**trial, "outcome": "pass"})
+        with self.assertRaises(stores.Refused):
+            self.store.append_trial({**trial, "attempt": 2, "case_digest": "other"})
+        self.assertEqual([t["outcome"] for t in self.store.trials("s1")], ["fail", "pass"])
+        sorted((self.temp / "store/trial").iterdir())[0].unlink()
+        with self.assertRaises(stores.Refused):
+            self.store.trials("s1")
+
+
+class Storage(Temp):
+    def test_an_entry_expires_and_a_rewrite_does_not_extend_it(self):
+        clock = [1_798_000_000.0]
+        vault = self.open_store(now=lambda: clock[0])
+        vault.put("input", "a1", {"v": 1})
+        clock[0] += 20 * 86400
+        vault.put("input", "a1", {"v": 2})
+        self.assertEqual(vault.get("input", "a1"), {"v": 2})
+        clock[0] += 11 * 86400
+        self.assertIsNone(vault.get("input", "a1"))
+        vault.put("input", "a2", {"v": 3})
+        clock[0] += 31 * 86400
+        self.open_store(now=lambda: clock[0])
+        self.assertEqual(vault.names("input"), [])
+        with self.assertRaises(stores.Refused):
+            vault.put("input", "a3", {}, days=31)
+
+    def test_wrong_key_and_altered_or_moved_entries_are_refused(self):
+        vault = self.open_store()
+        vault.put("input", "a1", {"v": 1})
+        with self.assertRaises(stores.Refused):
+            stores.Store(self.temp / "store", PASSPHRASE + "!")
+        entry = self.temp / "store/input/a1.enc"
+        shutil.copy(entry, entry.with_name("a2.enc"))
+        with self.assertRaises(stores.Refused):
+            vault.get("input", "a2")
+        entry.write_bytes(entry.read_bytes()[:-1] + b"\0")
+        with self.assertRaises(stores.Refused):
+            vault.get("input", "a1")
+
+    def test_places_that_leak_are_refused(self):
+        loose = self.temp / "loose"
+        loose.mkdir(mode=0o755)
+        checkout = self.temp / "checkout"
+        (checkout / ".git").mkdir(parents=True)
+        for root in (loose, checkout / "store", Path("/tmp/replay-store-test"),
+                     Path.home() / "Library/Mobile Documents/replay", REPO / "store"):
+            with self.subTest(root=str(root)), self.assertRaises(stores.Refused):
+                stores.Store(root, PASSPHRASE)
+            self.assertFalse((root / "store.json").exists())
+
+
+class Reading(Temp):
+    def problems(self, text, name="c1"):
+        return reader.read_session(self.log("t1", name, text), "t1").problems
+
+    def test_both_log_shapes_and_unfinished_or_toolless_work_are_replayable(self):
+        self.assertEqual(self.problems(claude_log("c1", "fix it")), set())
+        self.assertEqual(self.problems(claude_log("c1", "why?", calls=(), done=False)), set())
+        self.assertEqual(self.problems(claude_log("c1", "stop", answered=False, done=False)), set())
+        self.assertEqual(self.problems(pi_log("01ab", "list"), "2026-12-25_01ab"), set())
+
+    def test_broken_or_private_sessions_are_named(self):
+        good = claude_log("c1", "fix it")
+        records = [json.loads(line) for line in good.splitlines()]
+        self.assertEqual(self.problems(lines(records[:1] + records[2:])), {"result-without-call"})
+        self.assertEqual(self.problems(lines(records[:3] + [{**records[2], "uuid": "again"}] + records[3:])),
+                         {"duplicate-result"})
+        self.assertEqual(self.problems(good, "other"), {"session-id-mismatch"})
+        self.assertEqual(self.problems(good + "{half\n"), {"unreadable-record"})
+        self.assertEqual(self.problems(claude_log("c1", "mail", calls=(("Bash", {"command": "hey box imbox"}),))),
+                         {"private-source"})
+        self.assertEqual(self.problems(claude_log("c1", "env", calls=(("Read", {"file_path": "/x/.env"}),))),
+                         {"secret-file"})
+
+    def test_a_task_export_with_free_text_is_refused(self):
+        path = self.write(self.temp / "tasks.jsonl", lines([{**task(1), "goal": "words"}]))
+        with self.assertRaises(reader.Refused):
+            reader.read_tasks(path)
+
+
+class Sampling(Temp):
+    def sample(self, tasks, **kwargs):
+        study = {**STUDY, **kwargs.pop("study", {})}
+        _, sessions = population.load(tasks, self.sessions)
+        return population.sample(tasks, sessions, study, **kwargs)
+
+    def test_related_work_is_one_family(self):
+        tasks = self.population(8, n1={"parent_id": "t0000"}, n3={"branch": "b/2"})
+        self.log("t0004", "c4", claude_log("c4", "Goal: redo DEMO-5 " + request(4)))
+        self.log("t0007", "c7", claude_log("c7", request(6) + " again"))
+        _, sessions = population.load(tasks, self.sessions)
+        groups, ambiguous = population.families(tasks, sessions)
+        self.assertEqual(sorted(groups.values()), [["t0000", "t0001"], ["t0002", "t0003"],
+                                                   ["t0004", "t0005"], ["t0006", "t0007"]])
+        self.assertEqual(ambiguous, set())
+
+    def test_a_doubtful_link_is_left_out_until_someone_decides(self):
+        tasks = self.population(3)
+        self.log("t0001", "c1", claude_log("c1", " ".join(request(0).split()[:14] + request(1).split()[:6])))
+        _, sessions = population.load(tasks, self.sessions)
+        self.assertEqual(population.families(tasks, sessions)[1], {"t0000", "t0001"})
+        groups, ambiguous = population.families(tasks, sessions, resolutions={"t0000 t0001": "different"})
+        self.assertEqual((len(groups), ambiguous), (3, set()))
+
+    def test_the_draw_repeats_splits_by_family_and_reports_what_is_short(self):
+        tasks = self.population(60, **{f"n{n}": {"parent_id": f"t{n - 1:04d}"} for n in range(1, 60, 6)})
+        labels = {task_id: ("unrelated" if int(task_id[1:]) % 3 == 0 else "relevant") for task_id in tasks}
+        study = {"development": 10, "main": 25, "diagnostic": 12}
+        roster = self.sample(tasks, study=study, labels=labels, development=["t0013"])
+        again = self.sample(dict(reversed(tasks.items())), study=study, labels=labels, development=["t0013"])
+        self.assertEqual(roster, again)
+        self.assertNotEqual(roster["test_seal"],
+                            self.sample(tasks, study={**study, "seed": "another"}, labels=labels)["test_seal"])
+        split = {}
+        for member in roster["members"]:
+            for task_id in member["tasks"]:
+                self.assertNotIn(task_id, split)
+                split[task_id] = member["split"]
+        self.assertEqual(split["t0013"], "development")
+        main = [m for m in roster["members"] if m["set"] == "main"]
+        self.assertEqual(len(main), 25)
+        # Inverse probability weights add back up to the families the draw chose from.
+        self.assertAlmostEqual(sum(m["weight"] for m in main),
+                               roster["summary"]["eligible_families"] - roster["summary"]["development"])
+        unrelated = sum(m["relevance"] == "unrelated" for m in roster["members"] if m["split"] == "test")
+        self.assertGreaterEqual(unrelated, min(12, sum(
+            labels[m["episode"]] == "unrelated" for m in roster["members"] if m["split"] == "test")))
+        short = self.sample(tasks, labels={})["summary"]["shortfalls"]
+        self.assertTrue(any("main has" in s for s in short))
+        self.assertTrue(any("relevance is unlabelled" in s for s in short))
+
+
+class Command(Temp):
+    """The real command, in its sandbox."""
+
+    def run_cli(self, *args, ok=True, env=None):
+        key = self.temp / "key"
+        if not key.exists():
+            key.write_text(PASSPHRASE)
+            key.chmod(0o600)
+        done = subprocess.run(
+            [sys.executable, str(REPLAY / "cli.py"), "--store", str(self.temp / "store"), "--key-file", str(key),
+             *args], capture_output=True, text=True, env={**os.environ, **(env or {})})
+        self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def test_census_to_export_leaves_sources_alone_and_purge_leaves_nothing(self):
+        tasks = self.population(3)
+        self.log("t0000", "c0", claude_log("c0", "Goal: " + TYPED))
+        export = self.write(self.temp / "tasks.jsonl", lines(tasks.values()))
+        register = self.write(self.temp / "register.json", json.dumps({"t0000": ["c0"]}))
+        binding = self.write(self.temp / "binding.json", json.dumps({"task_id": "t0000", "sessions": ["c0"]}))
+
+        def snapshot():
+            return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.sessions.rglob("*.jsonl")}
+
+        before = snapshot()
+        inputs = ["--tasks", str(export), "--sessions", str(self.sessions)]
+        counted = self.run_cli("census", *inputs)
+        self.assertEqual(json.loads(counted)["stages"]["logs"], {"sessions": 3, "tasks": 3})
+        self.assertNotIn("nightly", counted)
+        self.assertFalse((self.temp / "store").exists())
+        self.run_cli("sample", *inputs, "--development", "t0000")
+        case = [str(EXAMPLE), "--binding", str(binding), "--register", str(register),
+                "--sessions", str(self.sessions)]
+        shown = self.run_cli("show", *case)
+        digest = json.loads(shown[shown.rindex("\n{"):])["case_digest"]
+        self.assertIn("missing-review", self.run_cli("export", *case, ok=False))
+        self.run_cli("approve", *case, "--case-digest", digest, "--reviewer", "a reviewer")
+        first = self.run_cli("export", *case)
+        self.assertEqual(self.run_cli("export", *case), first)
+        self.assertEqual(snapshot(), before)
+        self.run_cli("purge", "--all")
+        self.assertFalse((self.temp / "store").exists())
+
+    def test_it_refuses_to_run_where_the_network_is_reachable(self):
+        export = self.write(self.temp / "tasks.jsonl", lines([task(1)]))
+        said = self.run_cli("census", "--tasks", str(export), "--sessions", str(self.sessions), ok=False,
+                            env={"REPLAY_SANDBOXED": "1"})
+        self.assertIn("network is reachable", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+# The study as chosen: the usual mix of work, sized to see 10 more successes per 100 tasks at
+# 80% power and a two-sided 5% test. The seed fixes the draw; change it only before a test case
+# has been read.
+population = "mix"            # "mix": every eligible family; "target": relevant ones only
+detectable_gain_points = 10
+main = 140                    # independent test families in the primary comparison
+diagnostic = 40               # further families, unrelated work first, reported apart
+development = 20              # the pilot: everything tuning may look at
+pilot_attempts = 3
+attempts = 2
+seed = "replay-1"

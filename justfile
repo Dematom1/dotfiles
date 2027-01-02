@@ -66,6 +66,11 @@ eval-compare before after:
 eval-show run:
     @python3 evals/agent/run.py show "{{ run }}"
 
+# Compile private replay cases from real agent work: just replay <command> (evals/replay/README.md).
+[positional-arguments]
+replay *args:
+    @python3 evals/replay/cli.py "$@"
+
 # Reinstall every skill source declared in agent-tooling.json (`just rebuild`
 # installs only missing ones and removes undeclared skills). Then run
 # `just check-skills`.
@@ -186,6 +191,7 @@ check-regressions:
     ./tests/export-built-paths.sh
     ./tests/agent-shell.sh
     ./tests/agent-eval.py
+    ./tests/agent-replay.py
     ./tests/regressions.sh
     ./tests/pin-downgrade.sh
 

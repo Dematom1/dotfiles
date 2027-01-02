@@ -57,6 +57,7 @@ stdout = "..."         # or stderr, exit, or run = "a bash script"
 ```
 
 Every case is an invented example. Never paste real history into one: this repository is public.
+Cases built from real work stay off git; see [private replay cases](../replay/README.md).
 
 ## Tuned and held-out cases
 

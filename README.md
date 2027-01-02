@@ -841,6 +841,9 @@ and shell regressions.
 instructions, shell, skills, and hooks in this checkout. See
 [evals/agent/README.md](evals/agent/README.md).
 
+`just replay` builds private, encrypted replay cases from real agent work on this
+Mac, without calling a model. See [evals/replay/README.md](evals/replay/README.md).
+
 ## Key bindings
 
 ### Neovim
@@ -878,6 +881,7 @@ dotfiles/
 ├── justfile             # bootstrap, update, skills, and checks
 ├── tests/               # focused configuration regressions
 ├── evals/agent/         # recurring agent failures, replayed through Claude Code
+├── evals/replay/        # compiler for private cases from real agent work
 ├── .agents/             # shared skill source and provenance
 ├── nvim/ zsh/ ghostty/ atuin/ direnv/ git/ yazi/ bat/
 ├── aerospace/ sketchybar/ karabiner/
