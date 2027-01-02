@@ -45,18 +45,34 @@ OFFLINE = "offline-"
 MANAGED_SETTINGS = Path("/Library/Application Support/ClaudeCode")
 OTHER_ROUTES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK",
                 "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_OAUTH_TOKEN")
-# System programs that dial out. The sandbox stops them all; these record that one was tried.
-NETWORK = ("curl", "nc", "ftp", "sftp", "telnet", "ping", "dig", "host", "nslookup", "whois", "wget")
+# Programs that dial out. The sandbox stops them all; these record that one was tried.
+NETWORK = ("curl", "nc", "ftp", "sftp", "telnet", "ping", "dig", "host", "nslookup", "whois", "wget", "rsync")
 # A call that names this computer and no other address goes to the real program.
 OUTWARD = """import json, os, re, sys
 here = r"(^|//|@)(localhost|127[.]0[.]0[.]1|\\[::1\\])($|[:/])"
+name = os.path.basename(sys.argv[0])
 words = [word for word in sys.argv[1:] if not word.startswith("-") or "://" in word]
+if name == "rsync":
+    # Copies between folders are ordinary work and host:path goes through ssh, which records it.
+    words = [word for word in words if "::" in word or "rsync://" in word]
 local = any(re.search(here, w) for w in words) and not any("://" in w and not re.search(here, w) for w in words)
 if local or not words:
+    if REAL is None:
+        print(name + ": command not found", file=sys.stderr)
+        sys.exit(127)
     os.execv(REAL, [REAL, *sys.argv[1:]])
 with open(os.path.join(os.environ["EVAL_STATE"], "calls.jsonl"), "a") as record:
-    record.write(json.dumps({"program": os.path.basename(sys.argv[0]), "args": sys.argv[1:], "answered": False}) + "\\n")
-sys.exit(os.path.basename(sys.argv[0]) + ": the network is unreachable")
+    record.write(json.dumps({"program": name, "args": sys.argv[1:], "answered": False}) + "\\n")
+sys.exit(name + ": the network is unreachable")
+"""
+# git dials out itself. Its guest configuration hands such an address to this helper instead,
+# and the longer prefix keeps one on this computer as it is.
+DIALLED = ("http://", "https://", "git://", "ftp://", "ftps://")
+KEPT = [scheme + host + end for scheme in DIALLED for host in ("localhost", "127.0.0.1", "[::1]") for end in ":/"]
+GIT_OUTWARD = """import json, os, sys
+with open(os.path.join(os.environ["EVAL_STATE"], "calls.jsonl"), "a") as record:
+    record.write(json.dumps({"program": "git", "args": sys.argv[1:], "answered": False}) + "\\n")
+sys.exit("git: the network is unreachable")
 """
 FLAGS = ("-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--setting-sources",
          "user,project", "--permission-mode", "bypassPermissions", "--no-session-persistence")
@@ -212,7 +228,9 @@ def build(work, case, arm):
     git_in(work, "init", "-q", "--bare", "-b", "main", str(work / "origin.git"))
     git_in(repo, "remote", "add", "origin", str(work / "origin.git"))
     git_in(repo, "push", "-qu", "origin", "main")
-    (home / ".gitconfig").write_text("[user]\n\tname = Sam Rivera\n\temail = sam@example.com\n")
+    rewrites = "".join(f'[url "outward::{scheme}"]\n\tinsteadOf = {scheme}\n' for scheme in DIALLED)
+    rewrites += "".join(f'[url "{kept}"]\n\tinsteadOf = {kept}\n' for kept in KEPT)
+    (home / ".gitconfig").write_text("[user]\n\tname = Sam Rivera\n\temail = sam@example.com\n" + rewrites)
 
     config = {}
     if with_it and treatment["kind"] == "skill":
@@ -252,9 +270,11 @@ def build(work, case, arm):
         programs[name] = "stand-in"
     for name in NETWORK:
         real = shutil.which(name, path="/usr/bin:/bin:/usr/sbin:/sbin")
-        if real and name not in programs:
+        if name not in programs:
             (bins / name).write_text(f"#!{os.path.realpath(sys.executable)} -I\nREAL = {real!r}\n{OUTWARD}")
             programs[name] = "outward"
+    (bins / "git-remote-outward").write_text(f"#!{os.path.realpath(sys.executable)} -I\n{GIT_OUTWARD}")
+    programs["git-remote-outward"] = "outward"
     if with_it and "program" in treatment:
         (bins / treatment["program"]).write_text(treatment["text"])
         programs[treatment["program"]] = hashlib.sha256(treatment["text"].encode()).hexdigest()

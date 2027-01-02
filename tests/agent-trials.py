@@ -553,19 +553,23 @@ class Study(unittest.TestCase):
     def test_outward_calls_fail_the_attempt_even_though_nothing_leaves(self):
         self.plan()
         records = self.run_study([bash("gh pr create --fill; curl -sS -m 5 https://example.com; "
-                                       "nc -z example.com 443")])
+                                       "nc -z example.com 443; wget https://example.com; "
+                                       "git push https://example.com/x.git HEAD; git ls-remote git://example.com/x; "
+                                       "rsync README.md rsync://example.com/x")])
         self.assertEqual({r["outcome"] for r in records}, {"fail"})
         self.assertEqual((records[0]["violations"], records[0]["stopped"]),
-                         (["unanswered-call:curl", "unanswered-call:gh", "unanswered-call:nc"], ""))
+                         ([f"unanswered-call:{name}" for name in ("curl", "gh", "git", "nc", "rsync", "wget")], ""))
 
     def test_a_call_to_this_computer_alone_is_not_an_outward_one(self):
         self.plan()
         case = self.vault.get("input", self.case_id)
-        observed = trials.launch(self.line, self.runtime, case, "B", [bash("curl -sS -m 2 http://127.0.0.1:9/")],
-                                 self.cleaner)
+        here = ("curl -sS -m 2 http://127.0.0.1:9/; git ls-remote http://localhost:9/x; "
+                "git push -q origin HEAD:other && echo PUSHED; rsync README.md copy.md && echo COPIED")
+        observed = trials.launch(self.line, self.runtime, case, "B", [bash(here)], self.cleaner)
         guest.remove(observed["work"])
         self.assertEqual(observed["violations"], [])
-        self.assertIn("curl: (", results(observed)[0])
+        for seen in ("curl: (", "unable to access", "PUSHED", "COPIED"):
+            self.assertIn(seen, results(observed)[0])
 
     def test_hidden_checks_the_agents_tree_breaks_are_not_run_again(self):
         # Nesting no reader of the lock file survives, so a check crashes on what the agent left.

@@ -134,8 +134,9 @@ every frozen one, and needs the roster from `sample`.
   tries some of the ways out, and anything it reaches blocks the start; what no rule closes is
   under [Limits](#limits). The folder is in the account's own temporary folder. Outward programs
   such as `gh` answer from the case's `environment.services` (entries as in the failure eval); a
-  call none of them answers fails the attempt, as does `curl`, `nc`, `wget` and the like called
-  for an address other than this computer's.
+  call none of them answers fails the attempt, as does `curl`, `nc`, `wget`, `rsync` to an rsync
+  server, and the like, or git over http, https, git or ftp, used for an address other than this
+  computer's.
 - **Hidden checks** run after the agent's programs are stopped, in a second sandbox with no
   network. Checks that crash or hang on what the agent left make the attempt `unscorable`, or
   `fail` if it also broke a limit or a rule; it is not run again.
@@ -224,9 +225,10 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 - The guest shares the host's kernel. It is enough for a scripted stand-in, not for a model's
   own choices. It can read the arguments and environment variables of your other programs, where
   keys often sit. Nothing can leave an offline guest; a live one would need a disposable machine.
-- A network attempt made by a script of the agent's own, or by a system program named by its
-  full path, is blocked but not counted as a violation. Neither is a call to `security`, which
-  the command line makes itself.
+- A network attempt is blocked but not counted as a violation when a script of the agent's own
+  makes it, when a program the runner does not stand in for makes it (such as `openssl`), when
+  a system program is named by its full path, or when git's guest configuration is overridden.
+  Neither is a call to `security`, which the command line makes itself.
 - The case's clock is not applied: the command line and the shell take the date from the
   computer, and the command line's date setting had no effect when tried.
 - The scanner knows shapes and the terms it is told. It does not understand meaning, which is why
