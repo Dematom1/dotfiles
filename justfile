@@ -66,7 +66,7 @@ eval-compare before after:
 eval-show run:
     @python3 evals/agent/run.py show "{{ run }}"
 
-# Compile private replay cases from real agent work: just replay <command> (evals/replay/README.md).
+# Compile and report private replay studies of real agent work: just replay <command> (evals/replay/README.md).
 [positional-arguments]
 replay *args:
     @python3 evals/replay/cli.py "$@"
@@ -192,6 +192,7 @@ check-regressions:
     ./tests/agent-shell.sh
     ./tests/agent-eval.py
     ./tests/agent-replay.py
+    ./tests/agent-replay-report.py
     ./tests/regressions.sh
     ./tests/pin-downgrade.sh
 

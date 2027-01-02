@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compile private replay cases from this computer's own agent work. See README.md.
+"""Compile private replay cases from this computer's own agent work and report studies of them.
+See README.md.
 
 Every command runs inside the macOS sandbox with no network and with nothing writable but the
 store and the terminal, so nothing it reads can leave and no source can be changed.
@@ -20,6 +21,7 @@ import tomllib
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import analysis  # noqa: E402
 import contracts  # noqa: E402
 import freeze  # noqa: E402
 import population  # noqa: E402
@@ -142,6 +144,34 @@ def command_grade(args):
     sys.exit(0 if all(result["checks"].values()) and not result["review"] else 1)
 
 
+def command_plan(args):
+    print(json.dumps(analysis.budget(tomllib.loads(args.study.read_text())), indent=2))
+
+
+def command_lock(args):
+    vault = stores.Store(args.store, passphrase(args))
+    record = analysis.lock(vault, args.study_id, args.split, json.loads(args.manifests.read_text()), args.pilot)
+    print(json.dumps({"study_id": args.study_id, "cases": len(record["cases"]),
+                      "lock_digest": contracts.digest(record)}, indent=2))
+
+
+def command_power(args):
+    vault = stores.Store(args.store, passphrase(args))
+    roster = vault.get("roster", "roster")
+    pilot = vault.get("lock", vault.name_for(args.study_id))
+    if roster is None or pilot is None or pilot["split"] != "development":
+        sys.exit("no locked pilot of that name")
+    found = analysis.requirement(vault, {**pilot, "pilot_study_id": args.study_id}, roster["study"])
+    spent = analysis.spent(vault.trials(args.study_id), 0)
+    del spent["successes"], spent["per_success"]
+    print(json.dumps({**found, "pilot_spent": spent}, indent=2))
+
+
+def command_report(args):
+    vault = stores.Store(args.store, passphrase(args))
+    print(json.dumps(analysis.report(vault, args.study_id), indent=2))
+
+
 def command_purge(args):
     removed = stores.purge(args.store, everything=args.all, name=args.case)
     print(f"{removed} entries removed")
@@ -191,6 +221,16 @@ def parser():
     command.add_argument("definition", type=Path)
     command.add_argument("before", type=Path)
     command.add_argument("after", type=Path)
+    command = add("plan", command_plan, "runs, tokens and families of a study; reads no store")
+    command.add_argument("--study", type=Path, default=HERE / "study.toml")
+    command = add("lock", command_lock, "fix a study's cases and manifests before its first attempt")
+    command.add_argument("study_id")
+    command.add_argument("--split", choices=contracts.SPLITS, required=True)
+    command.add_argument("--manifests", type=Path, required=True)
+    command.add_argument("--pilot", default="", metavar="STUDY_ID", help="the pilot a test study was sized from")
+    for name, run, help in (("power", command_power, "the families a pilot says the test needs"),
+                            ("report", command_report, "quality, harm and allowance of a finished study")):
+        add(name, run, help).add_argument("study_id")
     command = add("purge", command_purge, "delete expired entries, one case, or everything")
     command.add_argument("--case")
     command.add_argument("--all", action="store_true")
@@ -201,12 +241,12 @@ def main():
     args = parser().parse_args()
     if not os.environ.get(INSIDE):
         # Grading lays its hidden checks out in a temporary folder; a census writes nothing.
-        writable = {"census": [], "grade": [tempfile.gettempdir()]}
+        writable = {"census": [], "plan": [], "grade": [tempfile.gettempdir()]}
         sandbox(writable.get(args.command, [args.store]))
     require_no_network()
     try:
         args.run(args)
-    except (freeze.Blocked, stores.Refused, reader.Refused, contracts.Invalid) as error:
+    except (freeze.Blocked, stores.Refused, reader.Refused, contracts.Invalid, analysis.Refused) as error:
         sys.exit(str(error))
 
 

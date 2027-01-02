@@ -226,7 +226,7 @@ def draw(pool, size, seed):
         groups[labels[key]].append(key)
     shares = {label: size * len(keys) / len(pool) for label, keys in groups.items()} if pool else {}
     quota = {label: int(share) for label, share in shares.items()}
-    for label in sorted(shares, key=lambda l: (quota[l] - shares[l], order(seed, l)))[:size - sum(quota.values())]:
+    for label in sorted(shares, key=lambda label: (quota[label] - shares[label], order(seed, label)))[:size - sum(quota.values())]:
         quota[label] += 1
     chosen = [(key, label, len(keys) / quota[label]) for label, keys in sorted(groups.items())
               for key in keys[:quota[label]]]
