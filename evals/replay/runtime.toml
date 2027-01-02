@@ -1,0 +1,14 @@
+# What every attempt of a trial runs with, and where it is stopped. A study locks these with the
+# installed command line's own bytes; a change to either ends the study instead of joining it.
+model = "claude-sonnet-5-6"
+effort = "medium"
+
+# One attempt. Reaching one counts as a failure, never as a retry.
+max_replies = 24
+max_tool_requests = 40
+seconds = 600
+
+# The whole study: input, output and cache writes of every attempt together.
+max_new_tokens = 20_000_000
+# This many lost attempts in a row stops the study: something is broken, not unlucky.
+max_lost_in_a_row = 3

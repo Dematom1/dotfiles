@@ -22,7 +22,7 @@ import contracts
 
 DEFAULT_ROOT = Path.home() / "Library" / "Application Support" / "AgentReplay"
 MAX_DAYS = 30
-KINDS = ("input", "provenance", "grader", "review", "roster", "lock", "trial")
+KINDS = ("input", "provenance", "grader", "review", "roster", "lock", "trial", "runner", "started")
 # Folders a sync client copies elsewhere, and temporary folders other accounts can read.
 SYNCED = ("Library/Mobile Documents", "Library/CloudStorage", "Dropbox", "Google Drive", "OneDrive",
           "Desktop", "Documents")
@@ -69,7 +69,7 @@ def header_of(data):
 
 
 def purge(root, everything=False, name=None, now=None):
-    """Deletes expired entries, one named case or one study's whole trial ledger, or the whole
+    """Deletes expired entries, one named case or one study's lock and whole ledger, or the whole
     store. Needs no key, so withdrawing data never depends on a passphrase."""
     if name and "-" in name:
         raise Refused("name a case or a whole study; single attempts are never removed")
@@ -86,7 +86,8 @@ def purge(root, everything=False, name=None, now=None):
         except (ValueError, KeyError):
             expired = True  # unreadable, or left half written
         stem = path.name.split(".")[0]
-        if everything or expired or stem == name or (path.parent.name == "trial" and stem.split("-")[0] == name):
+        of_study = path.parent.name in ("trial", "lock", "runner", "started") and stem.split("-")[0] == name
+        if everything or expired or stem == name or of_study:
             path.unlink()
             removed += 1
     if everything:

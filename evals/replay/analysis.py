@@ -203,6 +203,9 @@ def spent(records, successes):
         tools.update(r["tool_calls"])
     seconds = [r["seconds"] for r in records]
     new = tokens["input"] + tokens["output"] + tokens["cache_write"]
+    # A sum over only some attempts would read as the total, so it is given for all or not at all.
+    observed = {name: sum(r[name] for r in records) if all(name in r for r in records) else None
+                for name in ("retries", "wrong_calls")}
     per = {"new_tokens": new, "cache_read_tokens": tokens["cache_read"], "seconds": sum(seconds)}
     return {
         "attempts": len(records), "successes": successes,
@@ -210,7 +213,7 @@ def spent(records, successes):
         "seconds": {"total": sum(seconds), "median": statistics.median(seconds) if seconds else None,
                     "p90": percentile(seconds, 0.9)},
         "model_replies": sum(r["model_replies"] for r in records),
-        "tool_calls": dict(sorted(tools.items())), "tokens": tokens,
+        "tool_calls": dict(sorted(tools.items())), "tokens": tokens, **observed,
         "per_success": {name: value / successes if successes else None for name, value in per.items()},
     }
 
@@ -424,8 +427,10 @@ def report(store, study_id):
 
     allowance = {"main": accounting(main, by_case, seated, limits),
                  "unrelated": accounting(unrelated, by_case, seated, limits),
-                 "all": accounting(sorted(cases), by_case, seated, limits),
-                 "not_recorded": ["retries", "wrong calls", "clarification requests", "queue time"]}
+                 "all": accounting(sorted(cases), by_case, seated, limits)}
+    allowance["not_recorded"] = [label for label, name in (("retries", "retries"), ("wrong calls", "wrong_calls"))
+                                 if allowance["all"]["A"][name] is None or allowance["all"]["B"][name] is None]
+    allowance["not_recorded"] += ["clarification requests", "queue time"]
 
     blockers = []
     if decision != "benefit":

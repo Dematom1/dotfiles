@@ -1,6 +1,6 @@
 """The versioned records a replay study exchanges. The compiler writes them; the runner and the
 report read them. A record with a missing, extra or mistyped field is refused, so a change to a
-record needs a new version here."""
+record needs a new version here. A field in OPTIONAL may be absent, which means not observed."""
 
 import hashlib
 import json
@@ -46,6 +46,14 @@ SHAPES = {
 }
 
 
+OPTIONAL = {
+    # stopped: why an attempt ended early ("" when it did not); violations holds only what the
+    # agent did. retries: requests the command line sent again. wrong_calls: tool calls that
+    # returned an error. date: the calendar date the agent was told.
+    "replay-trial/1": {"stopped": str, "retries": int, "wrong_calls": int, "date": str},
+}
+
+
 class Invalid(ValueError):
     pass
 
@@ -60,10 +68,11 @@ def check(record):
     shape = SHAPES.get(record.get("format"))
     if shape is None:
         raise Invalid(f"unknown format {record.get('format')!r}")
-    extra, missing = set(record) - set(shape) - {"format"}, set(shape) - set(record)
+    optional = OPTIONAL.get(record["format"], {})
+    extra, missing = set(record) - set(shape) - set(optional) - {"format"}, set(shape) - set(record)
     if extra or missing:
         raise Invalid(f"{record['format']}: missing {sorted(missing)}, unexpected {sorted(extra)}")
-    for name, kind in shape.items():
+    for name, kind in {**shape, **{k: v for k, v in optional.items() if k in record}}.items():
         # bool is an int to isinstance, and a count is never a truth value.
         if not isinstance(record[name], kind) or (kind is not bool and isinstance(record[name], bool)):
             raise Invalid(f"{record['format']}: {name} has the wrong type")
