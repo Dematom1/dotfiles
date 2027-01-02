@@ -1,5 +1,5 @@
 """The encrypted local store. Every entry is encrypted, authenticated and dated; an expired
-entry is deleted on the next open and can never be read.
+entry can never be read, and is deleted on the next open or by the daily purge.
 
 The key comes from a passphrase the person types or a key file of theirs; neither is kept here.
 macOS openssl does the cipher (AES-256-CTR), and an HMAC over the header and ciphertext
@@ -69,8 +69,10 @@ def header_of(data):
 
 
 def purge(root, everything=False, name=None, now=None):
-    """Deletes expired entries, one named case or trial set, or the whole store. Needs no key,
-    so withdrawing data never depends on a passphrase."""
+    """Deletes expired entries, one named case or one study's whole trial ledger, or the whole
+    store. Needs no key, so withdrawing data never depends on a passphrase."""
+    if name and "-" in name:
+        raise Refused("name a case or a whole study; single attempts are never removed")
     if not root.exists():
         return 0
     if not (root / "store.json").is_file():
@@ -83,7 +85,8 @@ def purge(root, everything=False, name=None, now=None):
             expired = entry["expires_at"] <= now
         except (ValueError, KeyError):
             expired = True  # unreadable, or left half written
-        if everything or expired or path.name.split(".")[0] == name:
+        stem = path.name.split(".")[0]
+        if everything or expired or stem == name or (path.parent.name == "trial" and stem.split("-")[0] == name):
             path.unlink()
             removed += 1
     if everything:
@@ -183,18 +186,31 @@ class Store:
     def names(self, kind):
         return sorted(path.stem for path in (self.root / kind).glob("*.enc"))
 
+    def put_roster(self, roster):
+        """A roster that cases, reviews or trials were built on is sealed: drawing again would let
+        what was seen choose what stays unseen."""
+        if any(self.names(kind) for kind in ("input", "review", "trial")) \
+                and contracts.digest(self.get("roster", "roster")) != contracts.digest(roster):
+            raise Refused("the roster is sealed while cases, reviews or trials are stored")
+        self.put("roster", "roster", roster)
+
     # ------------------------------------------------------------ the trial ledger
 
     def trials(self, study_id):
-        """Every recorded attempt in order. A removed or altered one breaks the chain."""
+        """Every recorded attempt in order. A removed or altered one breaks the chain, and the head
+        entry says how long the chain is, so the newest cannot vanish unseen either."""
         prefix = self.name_for(study_id)
         found, previous = [], ""
-        for number, name in enumerate(n for n in self.names("trial") if n.startswith(prefix + "-")):
+        numbered = (n for n in self.names("trial") if n.startswith(prefix + "-") and n != f"{prefix}-head")
+        for number, name in enumerate(numbered):
             record = contracts.check(self.get("trial", name))
             if name != f"{prefix}-{number:06d}" or record["previous"] != previous:
                 raise Refused("the trial ledger has a gap")
             previous = contracts.digest(record)
             found.append(record)
+        head = self.get("trial", f"{prefix}-head") or {"count": 0, "last": ""}
+        if head != {"count": len(found), "last": previous}:
+            raise Refused("the trial ledger has a gap")
         return found
 
     def append_trial(self, record):
@@ -202,11 +218,16 @@ class Store:
         before = self.trials(record["study_id"])
         record = contracts.check({**record, "previous": contracts.digest(before[-1]) if before else ""})
         case = self.get("input", record["case_id"])
-        if case is None or contracts.digest(case) != record["case_digest"]:
+        grader = self.get("grader", record["case_id"])
+        if case is None or grader is None or contracts.digest(case) != record["case_digest"] \
+                or contracts.digest(grader) != record["grader_digest"]:
             raise Refused("the trial does not match a frozen case")
         seat = ("case_id", "arm", "attempt")
         if any(all(t[k] == record[k] for k in seat) for t in before):
             raise Refused("this attempt is already recorded")
         prefix = self.name_for(record["study_id"])
         # One expiry for the whole ledger, so it never loses only its first attempts.
-        self.put("trial", f"{prefix}-{len(before):06d}", record, until=self.expiry("trial", f"{prefix}-000000"))
+        until = self.expiry("trial", f"{prefix}-000000")
+        self.put("trial", f"{prefix}-{len(before):06d}", record, until=until)
+        self.put("trial", f"{prefix}-head", {"count": len(before) + 1, "last": contracts.digest(record)},
+                 until=self.expiry("trial", f"{prefix}-000000"))

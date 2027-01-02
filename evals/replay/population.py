@@ -107,11 +107,23 @@ class Union:
         self.up[max(a, b)] = min(a, b)
 
 
+def paired(resolutions, tasks):
+    """{frozenset of two task ids: call}. A typing slip must not quietly read as "different"."""
+    calls = {}
+    for pair, call in resolutions.items():
+        ids = frozenset(pair.split())
+        if len(ids) != 2 or ids - set(tasks) or call not in ("same", "different") \
+                or calls.get(ids, call) != call:
+            raise reader.Refused(f"resolution {pair!r}: needs two task ids from the export and \"same\" or \"different\"")
+        calls[ids] = call
+    return calls
+
+
 def families(tasks, sessions, links=(), resolutions=None):
     """({family key: [task ids, oldest first]}, {family keys left out as ambiguous},
     {(family, family)} that refer to each other without being one piece of work).
     resolutions: {"<task id> <task id>": "same" or "different"}, the person's calls."""
-    resolutions = resolutions or {}
+    resolutions = paired(resolutions or {}, tasks)
     union = Union(tasks)
     keys = {task["key"]: task_id for task_id, task in tasks.items() if task.get("key")}
     branches, issues, texts, grams = {}, {}, {}, {}
@@ -140,22 +152,28 @@ def families(tasks, sessions, links=(), resolutions=None):
             refers.append((a, b))
 
     seen = collections.Counter(gram for own in grams.values() for gram in own)
-    grams = {task_id: {g for g in own if seen[g] <= COMMON} for task_id, own in grams.items()}
+    distinct = {task_id: {g for g in own if seen[g] <= COMMON} for task_id, own in grams.items()}
     index, unsure = collections.defaultdict(list), []
     for task_id in sorted(tasks):
         shared = collections.Counter(other for gram in grams[task_id] for other in index[gram])
         for other, n in shared.items():
+            call = resolutions.get(frozenset((task_id, other)))
+            if call is not None:
+                continue
+            # All the wording decides what is the same: a template sent again and again with a new
+            # date is one piece of work. Only doubt ignores what many requests share.
             alike = n / (len(grams[task_id]) + len(grams[other]) - n)
-            call = resolutions.get(" ".join(sorted((task_id, other))))
-            if call == "same" or (call is None and alike >= SAME):
+            own, theirs = distinct[task_id], distinct[other]
+            trimmed = len(own & theirs) / len(own | theirs) if own & theirs else 0
+            if alike >= SAME or trimmed >= SAME:
                 union.join(task_id, other)
-            elif call is None and alike >= AMBIGUOUS:
+            elif trimmed >= AMBIGUOUS:
                 unsure.append((task_id, other))
         for gram in grams[task_id]:
             index[gram].append(task_id)
     for pair, call in resolutions.items():
         if call == "same":
-            union.join(*pair.split())
+            union.join(*pair)
 
     groups = collections.defaultdict(list)
     for task_id in tasks:
@@ -216,10 +234,15 @@ def draw(pool, size, seed):
     return chosen, reserve
 
 
-def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, development=()):
-    """The roster. labels: {task id: relevance}, set before any outcome is seen. development:
-    task ids already inspected, whose families can only be development."""
+def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, development=(),
+           since=None, until=None):
+    """The roster. tasks: the whole export, so relatives link across dates; since and until pick the
+    families whose first task was started inside them. labels: {task id: relevance}, set before any
+    outcome is seen. development: task ids already inspected, whose families can only be development."""
     labels = labels or {}
+    unknown = sorted(set(development) - set(tasks))
+    if unknown:
+        raise reader.Refused(f"development names tasks that are not in the export: {unknown}")
     groups, ambiguous, references = families(tasks, sessions, links, resolutions)
     frame, excluded, strata, relevance, opened = {}, collections.Counter(), {}, {}, {}
     inspected = {family for family, members in groups.items() if set(members) & set(development)}
@@ -227,11 +250,21 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
         opened[family], first = opening(members, sessions)
         strata[family] = strata_of(tasks[opened[family]], first)
         relevance[family] = labels.get(opened[family], "unknown")
-        why = "ambiguous-link" if family in ambiguous else screen(first)
+        if family in inspected:
+            continue
+        started = tasks[members[0]]["created_at"]
+        if (since is not None and started < since) or (until is not None and started >= until):
+            why = "outside-window"
+        else:
+            why = "ambiguous-link" if family in ambiguous else screen(first)
         if why:
             excluded[why] += 1
-        elif family not in inspected:
+        else:
             frame[family] = strata[family]
+    episodes = set(opened.values())
+    for task_id, label in labels.items():
+        if task_id not in episodes or label not in ("relevant", "unrelated"):
+            raise reader.Refused(f"label for {task_id!r}: only a family's episode takes \"relevant\" or \"unrelated\"")
 
     seed = study["seed"]
     size = study["development"]
@@ -242,9 +275,11 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
     # A test family that refers to tuned work, or is referred to by it, would not be unseen.
     tuned = set(picked) | inspected
     tied = {b for a, b in references if a in tuned} | {a for a, b in references if b in tuned}
-    rest = {f: s for f, s in frame.items() if f not in tuned and f not in tied}
-    if tied & set(frame) - tuned:
-        excluded["refers-to-development"] = len(tied & set(frame) - tuned)
+    barred = tied & set(frame) - tuned
+    if barred:
+        excluded["refers-to-development"] = len(barred)
+    frame = {f: s for f, s in frame.items() if f not in barred}
+    rest = {f: s for f, s in frame.items() if f not in tuned}
 
     primary = rest if study["population"] == "mix" else {f: s for f, s in rest.items() if relevance[f] == "relevant"}
     main, reserve = draw(primary, study["main"], seed)
@@ -286,6 +321,8 @@ def sample(tasks, sessions, study, links=(), resolutions=None, labels=None, deve
             "tasks": len(tasks), "families": len(groups), "largest_family": max(map(len, groups.values()), default=0),
             "excluded_families": dict(sorted(excluded.items())), "eligible_families": len(frame),
             "development": len(picked), "inspected": len(inspected), "main": len(main),
+            # What the main weights add up to.
+            "weights_stand_for": len(primary),
             "diagnostic": len(diagnostic), "shortfalls": shortfalls,
             "mix_before": tally(groups), "mix_eligible": tally(frame),
         },

@@ -279,6 +279,20 @@ in
     };
   };
 
+  # Private replay cases expire after 30 days whether or not anyone opens their store.
+  launchd.agents.replayPurge = lib.mkIf pkgs.stdenv.isDarwin {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${lib.getExe pkgs.python311}" "-B" "${./evals/replay}/cli.py" "purge" ];
+      StartCalendarInterval = [{ Hour = 12; Minute = 0; }];
+      # A computer that was off at that hour still purges once it is back.
+      RunAtLoad = true;
+      ProcessType = "Background";
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/replay-purge.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/replay-purge.log";
+    };
+  };
+
   launchd.agents.m87 = lib.mkIf pkgs.stdenv.isDarwin {
     enable = true;
     config = {

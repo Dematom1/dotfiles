@@ -33,7 +33,7 @@ SHAPES = {
     },
     # One attempt. Every started attempt is recorded, whatever happened to it.
     "replay-trial/1": {
-        "study_id": str, "case_id": str, "case_digest": str, "arm": str, "attempt": int,
+        "study_id": str, "case_id": str, "case_digest": str, "grader_digest": str, "arm": str, "attempt": int,
         "order": int, "manifest_digest": str, "outcome": str, "checks": dict,
         "violations": list, "seconds": (int, float), "model_replies": int,
         "tool_calls": dict, "tokens": dict, "previous": str,

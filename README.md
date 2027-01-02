@@ -842,7 +842,8 @@ instructions, shell, skills, and hooks in this checkout. See
 [evals/agent/README.md](evals/agent/README.md).
 
 `just replay` builds private, encrypted replay cases from real agent work on this
-Mac, without calling a model. See [evals/replay/README.md](evals/replay/README.md).
+Mac, without calling a model. A daily launchd job deletes expired cases.
+See [evals/replay/README.md](evals/replay/README.md).
 
 ## Key bindings
 

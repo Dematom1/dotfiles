@@ -23,6 +23,7 @@ COPIED_WORDS = 12  # this many words in a row from what the person typed is a co
 SOLUTION_LINE = 25  # shorter lines of a fix are too common to tell anything
 GENERIC_ACCOUNTS = {"runner", "root", "admin", "user", "build", "nobody"}
 INSTRUCTIONS = re.compile(r"(?:^|/)(?:AGENTS|CLAUDE|SKILL|PROJECT_INSTRUCTIONS)\.md$")
+BINDING = {"task_id", "start", "terms", "replacements"}
 ENVIRONMENT = ("clock", "locale", "timezone", "tools", "services")
 
 
@@ -135,29 +136,28 @@ def treatment_of(spec, files, reasons):
             rest = f["text"].replace(block, "") if f is target else f["text"]
             if len(rule & privacy.shingles(rest, 6)) > len(rule) / 4:
                 reasons.append("treatment-duplicated")
-    return {"kind": "instruction", "file": spec["file"], "block": block,
-            "block_sha256": contracts.digest(block), "position": target["text"].index(block)}
+    return {"kind": "instruction", "file": spec["file"], "block": block}
 
 
-def solution_lines(repo, revision, solution, before):
-    """Lines the fix added that no file held before it."""
+def solution_lines(repo, revision, solution, before, replacements):
+    """Lines the fix added that no file held before it, with the same substitutions as the input:
+    otherwise a line naming someone would never match what is going out."""
     patch = git(repo, "diff", "--no-color", "-U0", revision, solution).decode(errors="replace")
-    added = {line[1:].strip() for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")}
-    known = {line.strip() for line in before.splitlines()}
-    return {line for line in added if len(line) >= SOLUTION_LINE and line not in known}
+    added = {privacy.substitute(line[1:], replacements).strip()
+             for line in patch.splitlines() if line.startswith("+") and not line.startswith("+++")}
+    return {line for line in added if len(line) >= SOLUTION_LINE and line not in before}
 
 
 def sessions_of(binding, register, sessions_root, reasons):
+    """Every session the register names for the task, so none can be left out of the screens."""
     task_id = binding.get("task_id", "")
-    listed = binding.get("sessions") or []
+    listed = register.get(task_id) or []
     if not listed:
         reasons.append("missing-input:sessions")
     found = []
     available = {path.stem: path for path in reader.session_files(sessions_root, task_id)}
     for conversation in listed:
-        if conversation not in register.get(task_id, ()):
-            reasons.append("unregistered-session")
-        elif conversation not in available:
+        if conversation not in available:
             reasons.append("missing-session")
         else:
             session = reader.read_session(available[conversation], task_id)
@@ -166,16 +166,37 @@ def sessions_of(binding, register, sessions_root, reasons):
     return found
 
 
+def shares_a_fix(repo, origin, other, solution, fixed, everything, original):
+    """Whether a case frozen for the other split was built from the same fix, or either input
+    already holds the other's answer."""
+    if origin["solution"] == solution or any(
+            line in entry["text"] for line in fixed for entry in other["files"]):
+        return True
+    theirs = solution_lines(repo, origin["revision"], origin["solution"],
+                            "\n".join(entry["text"] for entry in other["files"]), origin["substitutions"])
+    return any(line in everything for line in theirs)
+
+
 def build(folder, binding, register, sessions_root, repo, roster, store):
     """A candidate {case, grader, provenance}, or Blocked with every gate that failed."""
     definition = definition_of(folder)
-    reasons = []
+    reasons = [f"unknown-binding-field:{name}" for name in set(binding) - BINDING]
     source = definition["source"]
     revision = git(repo, "rev-parse", "--verify", f"{source['revision']}^{{commit}}").decode().strip()
     solution = git(repo, "rev-parse", "--verify", f"{source['solution']}^{{commit}}").decode().strip()
     # The verified pre-change tree is the fix's own parent, not a nearby commit.
     if git(repo, "rev-parse", f"{solution}^").decode().strip() != revision:
         reasons.append("revision-not-before-solution")
+    # What the record shows the task started from. Without it nothing says this tree is that start.
+    start = binding.get("start") or {}
+    if "revision" not in start or "local_edits" not in start:
+        reasons.append("missing-input:start")
+    else:
+        stated = git(repo, "rev-parse", "--verify", "--quiet", f"{start['revision']}^{{commit}}", check=False)
+        if stated.decode().strip() != revision:
+            reasons.append("start-revision-differs")
+        if start["local_edits"] is not False:
+            reasons.append("start-had-local-edits")
 
     files = fixture(repo, revision, source["include"], reasons)
     extra = {**definition.get("replacements", {}), **binding.get("replacements", {})}
@@ -205,8 +226,8 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
     everything = "\n".join(outgoing.values())
     asked = outgoing["request"] + "\n" + outgoing["decisions"]
     original = "\n".join(git(repo, "cat-file", "blob", f"{revision}:{f['path']}").decode() for f in files)
-    held = {line.strip() for line in everything.splitlines()}
-    if (solution_lines(repo, revision, solution, privacy.substitute(original, replacements)) & held
+    fixed = solution_lines(repo, revision, solution, privacy.substitute(original, replacements), replacements)
+    if (any(line in everything for line in fixed)
             or solution[:7] in everything or re.search(r"(?m)^(?:diff --git |@@ -\d)", everything)
             or any(g["text"].strip() in everything for g in grader_files)):
         reasons.append("solution-leak")
@@ -227,6 +248,8 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
     else:
         if member["split"] != definition["split"]:
             reasons.append("sibling-contamination")
+        if binding.get("task_id") != member["episode"]:
+            reasons.append("not-the-episode")
         if any(key in everything for key in member["keys"]):
             reasons.append("sibling-contamination")
         # A case already frozen for the other split must share nothing with this one.
@@ -238,13 +261,16 @@ def build(folder, binding, register, sessions_root, repo, roster, store):
             mine, yours = privacy.shingles(asked, 5), privacy.shingles(theirs, 5)
             if (origin and origin["task_id"] in member["tasks"]) or len(mine & yours) > len(mine | yours) / 3:
                 reasons.append("sibling-contamination")
+            if origin and shares_a_fix(repo, origin, other, solution, fixed, everything, original):
+                reasons.append("sibling-contamination")
 
     if reasons:
         raise Blocked(reasons)
-    case_id = store.name_for(f"case:{member['family']}:{definition['name']}")
+    # One case per family: a second definition lands on the first one's entry and is refused.
+    case_id = store.name_for(f"case:{member['family']}")
     case = contracts.check({
         "format": "replay-case/1", "case_id": case_id, "split": member["split"], "set": member["set"],
-        "relevance": binding.get("relevance", member["relevance"]),
+        "relevance": member["relevance"],
         "strata": {"type": member["strata"]["type"], "difficulty": member["strata"]["difficulty"],
                    "allocation": store.name_for(f"stratum:{member['stratum']}")[:8]},
         "weight": member["weight"], "request": request, "prior_decisions": decisions, "files": files,
@@ -293,7 +319,9 @@ def export(store, build_again):
             or not (review["privacy"] and review["fidelity"] and review["reviewer"]):
         raise Blocked(["review-mismatch"])
     frozen = store.get("input", name)
-    if frozen is not None and contracts.digest(frozen) != found["case_digest"]:
+    hidden = store.get("grader", name)
+    if (frozen is not None and contracts.digest(frozen) != found["case_digest"]) \
+            or (hidden is not None and contracts.digest(hidden) != found["grader_digest"]):
         raise Blocked(["digest-changed"])
     for kind, record in (("grader", "grader"), ("provenance", "provenance"), ("input", "case")):
         store.put(kind, name, candidate[record], until=store.expiry("review", name))

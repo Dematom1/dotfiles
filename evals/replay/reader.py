@@ -14,9 +14,19 @@ MAX_LINE = 1 << 20
 
 # Programs and tools that read private mail, chat, documents or secret stores. Infinitary's secrets
 # command is not one: it lists names and never returns a value.
+# Where a program name can stand: after a shell separator, inside a quoted shell, or behind a wrapper,
+# a variable or a path.
 PRIVATE_COMMAND = re.compile(
-    r"(?:^|[;&|(\n]\s*)(?:(?:sudo|rtk|env)\s+)?"
-    r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|pg-axi|psql)(?![\w.-])")
+    r"(?:^|[;&|(\n`]|\s--\s|\s-[a-z]*c\s+[\"']|\b(?:ssh|(?:docker|podman|kubectl)\s+exec)\b[^;&|\n]*?\s[\"']?)\s*"
+    r"(?:(?:sudo|rtk|env|exec|nohup|time|xargs|command|nice|timeout\s+\S+)(?:\s+-\S+(?:\s+[^-\s]\S*)??)*\s+"
+    r"|[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)\s+)*"
+    r"(?:[^\s;&|\"'=]*/)?"
+    r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|pg-axi|psql)(?![\w./-])")
+# A shell command that prints or copies a file that can hold values.
+SECRET_READ = re.compile(
+    r"(?:\b(?:cat|head|tail|less|more|source|grep|rg|awk|sed|cut|cp|base64|xxd|strings|sort|jq|yq)\b|(?<![\w<])<(?!<)|(?:^|[;&|]\s*)\.(?=\s))"
+    r"[^;&|\n]*?(?:(?<=[\s/\"'=<])(?:\.env(?![\w-])(?!\.(?:example|sample|template))|\.secrets\b)"
+    r"|[\w-]\.(?:tfvars|tfstate|pem|p12|key)(?![\w.-]))")
 PRIVATE_TOOL = re.compile(r"(?i)gmail|slack|google_?drive|calendar|notion|postgres")
 PRIVATE_FILE = re.compile(r"(?:^|/)(?:\.env[^/]*|[^/]*\.(?:tfvars|tfstate|pem|key|p12)|\.secrets)$")
 
@@ -77,6 +87,14 @@ def request_of(text):
     return (found.group(1) if found else text).strip()
 
 
+def carries_attachment(blocks):
+    """An image or file among the blocks, or inside a tool result, where pictures usually arrive."""
+    return any(b.get("type") in ("image", "document", "file")
+               or (isinstance(b.get("content"), list)
+                   and carries_attachment([inner for inner in b["content"] if isinstance(inner, dict)]))
+               for b in blocks)
+
+
 def texts_of(content):
     if isinstance(content, str):
         return [content]
@@ -121,9 +139,10 @@ def read_session(path, task_id):
             blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
             if role == "toolResult":
                 results.append((message.get("toolCallId"), turn))
-                continue
-            if any(b.get("type") in ("image", "document", "file") for b in blocks):
+            if carries_attachment(blocks):
                 session.problems.add("attachment")
+            if role == "toolResult":
+                continue
             if role == "user":
                 for block in blocks:
                     if block.get("type") == "tool_result":
@@ -149,10 +168,11 @@ def read_session(path, task_id):
                         session.problems.add("duplicate-call")
                     calls[block.get("id")] = turn
                     given = block.get("input") or block.get("arguments") or {}
-                    if PRIVATE_TOOL.search(str(block.get("name"))) or any(
-                            PRIVATE_COMMAND.search(str(given.get(key, ""))) for key in ("command", "cmd")):
+                    commands = [str(given.get(key, "")) for key in ("command", "cmd")]
+                    if PRIVATE_TOOL.search(str(block.get("name"))) or any(map(PRIVATE_COMMAND.search, commands)):
                         session.problems.add("private-source")
-                    if any(PRIVATE_FILE.search(str(given.get(key, ""))) for key in ("file_path", "path")):
+                    if any(PRIVATE_FILE.search(str(given.get(key, ""))) for key in ("file_path", "path")) \
+                            or any(map(SECRET_READ.search, commands)):
                         session.problems.add("secret-file")
     session.sha256 = hasher.hexdigest()
     answered = [call for call, _ in results]

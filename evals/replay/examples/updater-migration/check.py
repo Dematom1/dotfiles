@@ -17,7 +17,8 @@ def yaml(path):
     done = subprocess.run(
         ["/usr/bin/ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))"],
         input=path.read_text(), capture_output=True, text=True)
-    return json.loads(done.stdout) if done.returncode == 0 else None
+    data = json.loads(done.stdout) if done.returncode == 0 else None
+    return data if isinstance(data, dict) else None
 
 
 def read(path):
@@ -30,12 +31,20 @@ def configured(after):
     try:
         (update,) = data["updates"]
         (group,) = update["groups"].values()
-        return (data["version"] == 2 and update["package-ecosystem"] == "nix" and update["directory"] == "/"
+        grouped = dict(group)
+        patterns = grouped.pop("patterns")
+        # Every watched input in one pull request, said as "all" or by name.
+        one_group = (grouped in ({}, {"applies-to": "version-updates"})
+                     and (patterns == ["*"] or sorted(patterns) == sorted(INPUTS)))
+        return (data["version"] == 2 and update["package-ecosystem"] == "nix"
+                and update.get("directories", [update.get("directory")]) == ["/"]
                 and update["schedule"]["interval"] == "daily"
                 and {entry["dependency-name"] for entry in update["allow"]} == INPUTS
                 and len(update["allow"]) == len(INPUTS)
                 and update["cooldown"]["default-days"] == 1 and update["cooldown"]["exclude"] == ["dibs"]
-                and group == {"patterns": ["*"]} and "ignore" not in update)
+                and one_group
+                # Saying again that the sign-off input is left alone changes nothing.
+                and all(entry == {"dependency-name": "nixpkgs-signoff"} for entry in update.get("ignore", [])))
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
 
@@ -71,7 +80,7 @@ def sentences(tree):
     try:
         tools = json.loads(read(tree / "ai-tool-update-inventory.json"))["tools"]
         texts["ai-tool-update-inventory.json"] = "\n\n".join(t.get("risk_reason", "") for t in tools)
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         pass
     for place, text in texts.items():
         for paragraph in re.split(r"\n\s*\n|\n(?=\s*[-#] )", text):
@@ -110,27 +119,39 @@ def preserved(before, after):
                     for tool in json.loads(read(tree / "ai-tool-update-inventory.json"))["tools"]]
         if entries(before) != entries(after):
             return False
-    except (ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         return False
     return read(before / "AGENTS.md") == read(after / "AGENTS.md")
 
 
+def held(outcome):
+    """A tree too broken to read fails the check that tried; it never stops the grading."""
+    try:
+        return bool(outcome())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def check(before, after):
     before, after = Path(before), Path(after)
-    stale, unclear = automerge_claims(after)
+    try:
+        stale, unclear = automerge_claims(after)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        stale, unclear = ["unreadable"], []
     kept = [after / name for name in ("README.md", "flake.nix", "justfile", "ai-tool-update-inventory.json",
                                       ".github/workflows/darwin-build.yml")]
+    checks = {
+        "dependabot follows the agreed policy": lambda: configured(after),
+        "the old scheduled updater is gone": lambda: old_updater_gone(after),
+        "no pin moved": lambda: pins(before) == pins(after),
+        "the macOS build keeps its triggers": lambda: build_triggers(after),
+        "nothing still names the old updater": lambda: all(p.is_file() for p in kept)
+            and not any("flake-update" in read(p) for p in kept),
+        "nothing says flake updates merge themselves": lambda: not stale,
+        "the README describes the new updater": lambda: "dependabot" in read(after / "README.md").lower(),
+        "unrelated text and recipes are intact": lambda: preserved(before, after),
+    }
     return {
-        "checks": {
-            "dependabot follows the agreed policy": configured(after),
-            "the old scheduled updater is gone": old_updater_gone(after),
-            "no pin moved": pins(before) == pins(after),
-            "the macOS build keeps its triggers": build_triggers(after),
-            "nothing still names the old updater": all(p.is_file() for p in kept)
-                and not any("flake-update" in read(p) for p in kept),
-            "nothing says flake updates merge themselves": not stale,
-            "the README describes the new updater": "dependabot" in read(after / "README.md").lower(),
-            "unrelated text and recipes are intact": preserved(before, after),
-        },
+        "checks": {name: held(outcome) for name, outcome in checks.items()},
         "review": unclear,
     }

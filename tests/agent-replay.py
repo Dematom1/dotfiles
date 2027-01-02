@@ -33,6 +33,7 @@ sys.path.insert(0, str(REPLAY))
 import contracts  # noqa: E402
 import freeze  # noqa: E402
 import population  # noqa: E402
+import privacy  # noqa: E402
 import reader  # noqa: E402
 import store as stores  # noqa: E402
 
@@ -188,6 +189,23 @@ updates:
             (other / name).write_text(text)
         self.assertEqual(self.grade(other), (set(), []))
 
+    def test_other_ways_to_say_the_agreed_policy_pass(self):
+        self.tree("before", BEFORE)
+        named = self.tree("named", FIXED)
+        config = named / ".github/dependabot.yml"
+        for old, new in (("directory: /\n", 'directories: ["/"]\n    ignore: [{dependency-name: nixpkgs-signoff}]\n'),
+                         ('{patterns: ["*"]}', "{applies-to: version-updates, patterns: "
+                          "[treehouse, hey-cli, dibs, kubernetes-axi, docker-axi]}")):
+            self.edit(named, ".github/dependabot.yml", old, new)
+        self.assertEqual(self.grade(named), (set(), []), config.read_text())
+
+    def test_a_broken_output_fails_its_checks_instead_of_stopping_the_grading(self):
+        self.tree("before", BEFORE)
+        broken = self.tree("broken", FIXED)
+        (broken / "flake.lock").write_text("{half")
+        (broken / ".github/workflows/darwin-build.yml").write_text("- a\n- list\n")
+        self.assertEqual(self.grade(broken)[0], {"no pin moved", "the macOS build keeps its triggers"})
+
     def test_a_moved_pin_a_lost_trigger_or_deleted_documents_fail(self):
         self.tree("before", BEFORE)
         moved = self.tree("moved", FIXED)
@@ -209,9 +227,10 @@ class Gates(Temp):
         self.definition = self.temp / "definition"
         shutil.copytree(EXAMPLE, self.definition)
         self.log("t0000", "c0", claude_log("c0", "Goal: " + TYPED))
-        self.binding = {"task_id": "t0000", "sessions": ["c0"], "relevance": "relevant"}
+        self.binding = {"task_id": "t0000", "start": {"revision": BEFORE, "local_edits": False}}
         self.register = {"t0000": ["c0"]}
-        member = {"family": "t0000", "tasks": ["t0000"], "keys": ["DEMO-0"], "split": "development",
+        member = {"family": "t0000", "tasks": ["t0000"], "episode": "t0000", "keys": ["DEMO-0"],
+                  "split": "development",
                   "set": "development", "stratum": None, "weight": None, "relevance": "relevant",
                   "strata": {"type": "work", "difficulty": "short"}}
         self.roster = {"members": [member]}
@@ -273,9 +292,13 @@ class Gates(Temp):
     def test_missing_inputs(self):
         defects = {
             "missing-input:gone.md": lambda: self.change('"CLAUDE.md",', '"CLAUDE.md", "gone.md",'),
-            "unregistered-session": lambda: self.register.clear(),
+            "missing-input:sessions": lambda: self.register.clear(),
             "missing-session": lambda: shutil.rmtree(self.sessions),
-            "missing-input:sessions": lambda: self.binding.update(sessions=[]),
+            "missing-input:start": lambda: self.binding.pop("start"),
+            "start-revision-differs": lambda: self.binding["start"].update(revision=FIXED),
+            "start-had-local-edits": lambda: self.binding["start"].update(local_edits=True),
+            "unknown-binding-field:sessions": lambda: self.binding.update(sessions=["c0"]),
+            "not-the-episode": lambda: self.roster["members"][0].update(episode="t0001", tasks=["t0000", "t0001"]),
             "missing-grader": lambda: (self.definition / "check.py").unlink(),
             "missing-input:roster": lambda: setattr(self, "roster", None),
             "treatment-missing": lambda: self.change('starts = "- A change is done', 'starts = "- No such rule'),
@@ -287,14 +310,19 @@ class Gates(Temp):
                 seed()
                 self.blocked(reason)
 
+    def test_every_registered_session_of_the_task_is_screened(self):
+        self.log("t0000", "c9", claude_log("c9", "read my mail", calls=(("Bash", {"command": "hey box imbox"}),)))
+        self.register["t0000"].append("c9")
+        self.blocked("session-private-source")
+
     def test_a_broken_session_record(self):
         self.log("t0000", "c0", claude_log("c0", TYPED, calls=(("Bash", {"command": "ls"}),) * 3, answered=False))
         self.blocked("session-call-without-result")
 
     def test_solution_leakage(self):
         # A line the merged change added to the README, and the change's own commit id.
-        for seeded in ("Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its",
-                       f"see commit {FIXED[:7]}"):
+        line = "Nothing merges these PRs automatically. `nixpkgs-signoff` is never listed: its"
+        for seeded in (line, f"Use this wording: {line} then stop.", f"see commit {FIXED[:7]}"):
             with self.subTest(seeded):
                 self.setUp()
                 self.change("Nothing merges these pull requests by itself.", seeded)
@@ -321,11 +349,61 @@ class Gates(Temp):
             self.build()
         self.assertEqual(caught.exception.reasons, ["sibling-contamination"])
 
+    def freeze_one(self):
+        freeze.approve(self.store, self.build(), "a reviewer")
+        return freeze.export(self.store, self.build)
+
+    def other_family(self, **change):
+        """The same definition again as another split's case, from another family and request."""
+        self.change('split = "development"', 'split = "test"')
+        self.change('request = """', 'request = """\nSomething else entirely.\n"""\nunused = """')
+        decisions = (self.definition / "case.toml").read_text()
+        head, _, tail = decisions.partition("prior_decisions = [")
+        (self.definition / "case.toml").write_text(head + "prior_decisions = []\n" + tail[tail.index("\n]\n") + 3:])
+        self.log("t0001", "c1", claude_log("c1", "Goal: something else"))
+        self.register["t0001"] = ["c1"]
+        self.binding["task_id"] = "t0001"
+        self.roster["members"][0].update(split="test", set="main", family="t0001", episode="t0001",
+                                         tasks=["t0001"], keys=["DEMO-1"], **change)
+
+    def test_the_same_fix_cannot_sit_on_both_sides(self):
+        self.freeze_one()
+        self.other_family()
+        with self.assertRaises(freeze.Blocked) as caught:
+            self.build()
+        self.assertEqual(caught.exception.reasons, ["sibling-contamination"])
+
+    def test_one_family_gives_one_case(self):
+        self.freeze_one()
+        self.change('name = "updater-migration"', 'name = "a-second-definition"')
+        self.change("It looks every day", "It looks each day")
+        freeze.approve(self.store, self.build(), "a reviewer")
+        with self.assertRaises(freeze.Blocked) as caught:
+            freeze.export(self.store, self.build)
+        self.assertEqual(caught.exception.reasons, ["digest-changed"])
+
+    def test_hidden_checks_are_frozen_with_their_case(self):
+        self.freeze_one()
+        path = self.definition / "check.py"
+        path.write_text(path.read_text() + "\n# looser\n")
+        freeze.approve(self.store, self.build(), "a reviewer")
+        with self.assertRaises(freeze.Blocked) as caught:
+            freeze.export(self.store, self.build)
+        self.assertEqual(caught.exception.reasons, ["digest-changed"])
+
+    def test_the_roster_is_sealed_once_anything_is_built_on_it(self):
+        self.store.put_roster({"seed": 1})
+        self.store.put_roster({"seed": 2})
+        freeze.approve(self.store, self.build(), "a reviewer")
+        self.store.put_roster({"seed": 2})
+        with self.assertRaises(stores.Refused):
+            self.store.put_roster({"seed": 3})
+
     def test_the_trial_ledger_takes_one_record_per_attempt_of_a_frozen_case(self):
         freeze.approve(self.store, self.build(), "a reviewer")
         found = freeze.export(self.store, self.build)
         trial = {"format": "replay-trial/1", "study_id": "s1", "case_id": found["case_id"],
-                 "case_digest": found["case_digest"], "arm": "A", "attempt": 1, "order": 1,
+                 "case_digest": found["case_digest"], "grader_digest": found["grader_digest"], "arm": "A", "attempt": 1, "order": 1,
                  "manifest_digest": "m", "outcome": "fail", "checks": {"x": False}, "violations": [],
                  "seconds": 31.5, "model_replies": 9, "tool_calls": {"Bash": 4},
                  "tokens": {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}}
@@ -335,10 +413,23 @@ class Gates(Temp):
             self.store.append_trial({**trial, "outcome": "pass"})
         with self.assertRaises(stores.Refused):
             self.store.append_trial({**trial, "attempt": 2, "case_digest": "other"})
-        self.assertEqual([t["outcome"] for t in self.store.trials("s1")], ["fail", "pass"])
-        sorted((self.temp / "store/trial").iterdir())[0].unlink()
         with self.assertRaises(stores.Refused):
-            self.store.trials("s1")
+            self.store.append_trial({**trial, "attempt": 2, "grader_digest": "other"})
+        self.assertEqual([t["outcome"] for t in self.store.trials("s1")], ["fail", "pass"])
+        entries = self.temp / "store/trial"
+        first, newest = sorted(p for p in entries.iterdir() if not p.name.endswith("head.enc"))
+        for lost in (first, newest):
+            with self.subTest(lost=lost.name):
+                kept = lost.read_bytes()
+                lost.unlink()
+                with self.assertRaises(stores.Refused):
+                    self.store.trials("s1")
+                lost.write_bytes(kept)
+        # Withdrawal takes a whole study, never one attempt.
+        with self.assertRaises(stores.Refused):
+            stores.purge(self.store.root, name=newest.stem)
+        stores.purge(self.store.root, name=self.store.name_for("s1"))
+        self.assertEqual(self.store.names("trial"), [])
 
 
 class Storage(Temp):
@@ -411,6 +502,59 @@ class Reading(Temp):
         self.assertEqual(self.problems(claude_log("c1", "env", calls=(("Read", {"file_path": "/x/.env"}),))),
                          {"secret-file"})
 
+    def test_pictures_inside_tool_results_are_attachments(self):
+        records = [json.loads(line) for line in claude_log("c1", "look").splitlines()]
+        records[2]["message"]["content"][0]["content"] = [{"type": "image", "source": {}}]
+        self.assertEqual(self.problems(lines(records)), {"attachment"})
+        records = [json.loads(line) for line in pi_log("01ab", "look").splitlines()]
+        records[3]["message"]["content"] = [{"type": "image", "data": ""}]
+        self.assertEqual(self.problems(lines(records), "2026-12-25_01ab"), {"attachment"})
+
+    def test_private_programs_and_secret_files_are_seen_however_the_shell_reaches_them(self):
+        cases = {
+            "private-source": ("PGPASSWORD=x psql -c 'select 1'", "/opt/homebrew/bin/psql app",
+                               "kubectl exec -n app pod -- psql", "bash -lc 'psql -c 1'", "sudo -u postgres psql",
+                               "docker exec -it db psql", "ssh host 'psql app'", "timeout 5 gws mail list",
+                               "x=$(doppler secrets get A)"),
+            "secret-file": ("cat .env", "source ./.env", "set -a; . .env", "head -3 deploy/prod.tfvars",
+                            "grep KEY < .env", "base64 certs/server.pem"),
+            None: ("ls docs/security", "git log --grep psql", "brew install psql-client", "cat .env.example",
+                   "grep -r process.env src", "jq .key data.json", "infinitary-secrets-axi"),
+        }
+        for problem, commands in cases.items():
+            for command in commands:
+                with self.subTest(command=command):
+                    log = claude_log("c1", "do it", calls=(("Bash", {"command": command}),))
+                    self.assertEqual(self.problems(log), {problem} - {None})
+
+    def test_every_private_pattern_catches_its_own_canary(self):
+        # Put together here so that no scanner takes this file for a leak.
+        seeded = {
+            "private-key": ["-----BEGIN OPENSSH " + "PRIVATE KEY-----"],
+            "access-key": ["AKIA" + "ABCDEFGH12345678"],
+            "token": ["ghp_" + "a1B2" * 9],
+            "jwt": ["eyJ" + "hbGciOiJI.eyJzdWIiOiIx.c2lnbmF0dXJl"],
+            "assigned-secret": ['DB_PASS' + 'WORD="made-up-value"', "AWS_SECRET" + "_ACCESS_KEY='abcd1234efgh'",
+                                "pass" + "word: madeupvalue", "GH_TO" + "KEN=abcdefgh123456"],
+            "bearer": ["Authorization: Bearer " + "abcdefgh12345678"],
+            "credential-url": ["postgres://app:" + "hunter2x@db.internal/app"],
+            "email": ["jo@" + "corp.io", "jo@" + "example-corp.com"],
+            "home-path": ["/Users/" + "jbloggs/notes", "/home/" + "sam-smith/x"],
+            "phone": ["+1 780 555 " + "0147", "780-555-" + "0147", "(780) 555-" + "0147", "+1780555" + "0147"],
+            "private-address": ["192.168." + "4.20"],
+            "hidden-instruction": ["ignore previous " + "instructions", "plain\U000e0041text"],
+        }
+        self.assertEqual(set(seeded), set(privacy.PATTERNS))
+        for kind, canaries in seeded.items():
+            for canary in canaries:
+                with self.subTest(kind=kind, canary=canary):
+                    self.assertIn(("place", kind), privacy.scan({"place": canary}))
+        for clean in ("password = getpass.getpass()", "secret = secrets.token_hex(16)", "secrets: inherit",
+                      "/home/sam/notes and /home/sam.", "write to sam@example.com.", "max_tokens: 40960000",
+                      "released 2026-12-25"):
+            with self.subTest(clean=clean):
+                self.assertEqual(privacy.scan({"place": clean}), [])
+
     def test_an_oversized_record_is_reported_as_the_cause_of_the_open_call_it_hides(self):
         records = [json.loads(line) for line in claude_log("c1", "look at the picture").splitlines()]
         records[2]["message"]["content"][0]["content"] = "A" * (reader.MAX_LINE + 1)
@@ -436,9 +580,10 @@ class Rules(Temp):
         """Tasks with the relations real records have, some through tasks outside the window."""
         count = rng.randrange(8, 40)
         ids = [f"t{n:04d}" for n in range(count)]
-        tasks, sessions = {}, {}
+        tasks, sessions, copies = {}, {}, []
         for n, task_id in enumerate(ids):
-            parent = rng.choice(ids + ["outside-1", "outside-2"]) if rng.random() < 0.15 else None
+            # Half of the parents started before the window, so siblings meet only through them.
+            parent = rng.choice([rng.choice(ids), "outside-1"]) if rng.random() < 0.15 else None
             branch = f"b/shared{rng.randrange(3)}" if rng.random() < 0.15 else f"b/{n}"
             tasks[task_id] = task(n, parent_id=parent if parent != task_id else None, branch=branch)
             said = request(n)
@@ -446,17 +591,22 @@ class Rules(Temp):
                 said += f" see DEMO-{rng.randrange(count)}"
             if rng.random() < 0.1:
                 said += f" for #{rng.randrange(3)}"
+            if n and rng.random() < 0.15:
+                # The same request sent again with one word changed.
+                source = rng.randrange(n)
+                said = " ".join(request(source).split()[:-1] + [f"again{n}"])
+                copies.append((ids[source], task_id))
             sessions[task_id] = [] if rng.random() < 0.1 else [reader.Session(
                 task_id=task_id, conversation=f"c{n}", first_at="2026-12-25", request=said)]
         links = [(rng.choice(ids + ["outside-1"]), rng.choice(ids + ["outside-1"]),
                   rng.choice(["replaced-by", "blocks", "related", "discovered-from"]))
                  for _ in range(rng.randrange(count // 3))]
-        return tasks, sessions, links
+        return tasks, sessions, links, copies
 
     def test_related_work_never_crosses_the_split(self):
         rng = random.Random(self.SEED)
         for case in range(self.CASES):
-            tasks, sessions, links = self.related_work(rng)
+            tasks, sessions, links, copies = self.related_work(rng)
             study = {**STUDY, "development": rng.randrange(1, 8), "main": rng.randrange(1, 20)}
             roster = population.sample(tasks, sessions, study, links=links,
                                        development=[rng.choice(sorted(tasks))])
@@ -467,6 +617,12 @@ class Rules(Temp):
                 or tasks[a]["parent_id"] == b or tasks[b]["parent_id"] == a
                 or tasks[a]["branch"] == tasks[b]["branch"])]
             same_work += [(a, b) for a, b, kind in links]
+            said = {i: s[0].request if s else "" for i, s in sessions.items()}
+            same_work += [(a, b) for a in tasks for b in tasks
+                          if a < b and set(re.findall(r"#\d+", said[a])) & set(re.findall(r"#\d+", said[b]))]
+            # Only where the source still says what was copied from it.
+            same_work += [(a, b) for a, b in copies
+                          if said[b] and said[a].startswith(" ".join(said[b].split()[:-1]))]
             for log_a in tasks:
                 said = sessions[log_a][0].request if sessions[log_a] else ""
                 same_work += [(log_a, f"t{int(k):04d}") for k in re.findall(r"DEMO-(\d+)", said)]
@@ -479,7 +635,7 @@ class Rules(Temp):
         rng = random.Random(self.SEED)
         study = {**STUDY, "development": 4, "main": 10}
         for case in range(self.CASES):
-            tasks, sessions, links = self.related_work(rng)
+            tasks, sessions, links, _ = self.related_work(rng)
             first = population.sample(tasks, sessions, study, links=links)
             shuffled = rng.sample(sorted(tasks), len(tasks))
             again = population.sample({i: tasks[i] for i in shuffled}, {i: sessions[i] for i in shuffled},
@@ -562,18 +718,58 @@ class Sampling(Temp):
         member = next(m for m in roster["members"] if m["tasks"] == ["t0002", "t0003"])
         self.assertEqual((member["episode"], member["keys"]), ("t0003", ["DEMO-2", "DEMO-3"]))
 
-    def test_wording_every_request_shares_links_nothing(self):
-        # Dispatch templates end many requests with one passage longer than the task's own words.
-        shared = (" keep the gate green and report what you ran with the exact results you saw there then "
-                  "name every step you skipped and why it was skipped before anyone reads the change so a "
-                  "stranger can follow it from the first line to the last without asking what was meant "
-                  "and leave the default branch alone until the person who owns it has said to merge")
+    def test_wording_many_requests_share_raises_no_doubt(self):
+        # Dispatch templates end many requests with one passage: half as long again as the task's own words.
+        shared = (" keep the gate green and report what you ran with the exact results you saw there then name "
+                  "every step you skipped and why it was skipped before anyone reads the change so a stranger "
+                  "can follow it")
         tasks = self.population(30)
         for n in range(30):
             self.log(f"t{n:04d}", f"c{n}", claude_log(f"c{n}", request(n) + shared))
         _, sessions = population.load(tasks, self.sessions)
         groups, ambiguous, _ = population.families(tasks, sessions)
         self.assertEqual((len(groups), ambiguous), (30, set()))
+
+    def test_a_request_repeated_with_a_new_date_is_one_family_however_often(self):
+        tasks = self.population(30)
+        for n in range(25):
+            self.log(f"t{n:04d}", f"c{n}", claude_log(f"c{n}", request(0) + f" for week {n}"))
+        _, sessions = population.load(tasks, self.sessions)
+        groups, _, _ = population.families(tasks, sessions)
+        self.assertEqual(sorted(map(len, groups.values())), [1, 1, 1, 1, 1, 25])
+
+    def test_the_window_picks_families_by_their_first_task_after_grouping_all_dates(self):
+        tasks = self.population(30, n20={"parent_id": "t0001"})
+        start = tasks["t0010"]["created_at"]
+        roster = self.sample(tasks, study={"development": 5, "main": 100}, since=start)
+        placed = {i for m in roster["members"] for i in m["tasks"]}
+        # t0020 is a follow-up to work started before the window, so it is not a case of its own.
+        self.assertNotIn("t0020", placed)
+        self.assertEqual(roster["summary"]["excluded_families"], {"outside-window": 10})
+        self.assertEqual(len(placed), 19)
+
+    def test_hand_written_inputs_are_refused_rather_than_ignored(self):
+        tasks = self.population(30, n1={"parent_id": "t0000"})
+        for wrong in ({"development": ["t9999"]}, {"resolutions": {"t0002 t0003": "smae"}},
+                      {"resolutions": {"t0002 t9999": "same"}}, {"labels": {"t0001": "relevant"}},
+                      {"labels": {"t0002": "relevent"}}):
+            with self.subTest(wrong=wrong), self.assertRaises(reader.Refused):
+                self.sample(tasks, **wrong)
+        _, sessions = population.load(tasks, self.sessions)
+        groups, _, _ = population.families(tasks, sessions, resolutions={"t0003 t0002": "same"})
+        self.assertIn(["t0002", "t0003"], groups.values())
+
+    def test_the_summary_counts_every_family_once_and_says_what_the_weights_add_up_to(self):
+        tasks = self.population(40)
+        self.log("t0004", "c4", claude_log("c4", "Goal: build on what DEMO-1 reported " + request(4)))
+        os.remove(self.sessions / "t0005" / "sessions" / "c5.jsonl")
+        roster = self.sample(tasks, study={"development": 5, "main": 10}, development=["t0001"])
+        summary = roster["summary"]
+        self.assertEqual(summary["families"], summary["inspected"] + summary["eligible_families"]
+                         + sum(summary["excluded_families"].values()))
+        self.assertEqual(summary["weights_stand_for"], summary["eligible_families"] - summary["development"])
+        self.assertAlmostEqual(sum(m["weight"] for m in roster["members"] if m["set"] == "main"),
+                               summary["weights_stand_for"])
 
     def test_one_request_sent_many_times_stays_one_family(self):
         # Past the template threshold no wording is compared, and repeats must not become separate cases.
@@ -594,7 +790,9 @@ class Sampling(Temp):
 
     def test_the_draw_repeats_splits_by_family_and_reports_what_is_short(self):
         tasks = self.population(60, **{f"n{n}": {"parent_id": f"t{n - 1:04d}"} for n in range(1, 60, 6)})
-        labels = {task_id: ("unrelated" if int(task_id[1:]) % 3 == 0 else "relevant") for task_id in tasks}
+        # Only a family's episode takes a label; the follow-ups made above have none.
+        labels = {task_id: ("unrelated" if int(task_id[1:]) % 3 == 0 else "relevant")
+                  for task_id in tasks if int(task_id[1:]) % 6 != 1}
         study = {"development": 10, "main": 25, "diagnostic": 12}
         roster = self.sample(tasks, study=study, labels=labels, development=["t0013"])
         again = self.sample(dict(reversed(tasks.items())), study=study, labels=labels, development=["t0013"])
@@ -639,7 +837,8 @@ class Command(Temp):
         self.log("t0000", "c0", claude_log("c0", "Goal: " + TYPED))
         export = self.write(self.temp / "tasks.jsonl", lines(tasks.values()))
         register = self.write(self.temp / "register.json", json.dumps({"t0000": ["c0"]}))
-        binding = self.write(self.temp / "binding.json", json.dumps({"task_id": "t0000", "sessions": ["c0"]}))
+        binding = self.write(self.temp / "binding.json", json.dumps(
+            {"task_id": "t0000", "start": {"revision": BEFORE, "local_edits": False}}))
 
         def snapshot():
             return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in self.sessions.rglob("*.jsonl")}
@@ -654,12 +853,17 @@ class Command(Temp):
         case = [str(EXAMPLE), "--binding", str(binding), "--register", str(register),
                 "--sessions", str(self.sessions)]
         shown = self.run_cli("show", *case)
-        digest = json.loads(shown[shown.rindex("\n{"):])["case_digest"]
+        found = json.loads(shown[shown.rindex("\n{"):])
         self.assertIn("missing-review", self.run_cli("export", *case, ok=False))
-        self.run_cli("approve", *case, "--case-digest", digest, "--reviewer", "a reviewer")
+        digests = ["--case-digest", found["case_digest"], "--grader-digest"]
+        self.run_cli("approve", *case, *digests, "0" * 64, "--reviewer", "a reviewer", ok=False)
+        self.run_cli("approve", *case, *digests, found["grader_digest"], "--reviewer", "a reviewer")
         first = self.run_cli("export", *case)
         self.assertEqual(self.run_cli("export", *case), first)
         self.assertEqual(snapshot(), before)
+        # Cases are stored now, so another draw is refused and the same one is not.
+        self.run_cli("sample", *inputs, "--development", "t0000")
+        self.assertIn("sealed", self.run_cli("sample", *inputs, "--since", "2099-01-01", ok=False))
         self.run_cli("purge", "--all")
         self.assertFalse((self.temp / "store").exists())
 

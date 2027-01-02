@@ -86,14 +86,15 @@ def command_census(args):
 
 
 def command_sample(args):
-    tasks, sessions = inputs(args)
+    # Every task is read: families are formed across dates, and the window picks among them.
+    tasks, sessions = population.load(reader.read_tasks(args.tasks), args.sessions)
     study = tomllib.loads(args.study.read_text())
     roster = population.sample(
         tasks, sessions, study, links=reader.read_links(args.links) if args.links else (),
         resolutions=optional(args.resolutions, {}), labels=optional(args.labels, {}),
-        development=args.development)
+        development=args.development, since=args.since and day(args.since), until=args.until and day(args.until))
     if not args.dry_run:
-        stores.Store(args.store, passphrase(args)).put("roster", "roster", roster)
+        stores.Store(args.store, passphrase(args)).put_roster(roster)
     print(json.dumps({**roster["summary"], "test_seal": roster["test_seal"], "stored": not args.dry_run,
                       "roster_digest": contracts.digest(roster)}, indent=2))
 
@@ -121,8 +122,9 @@ def command_show(args):
 def command_approve(args):
     vault = stores.Store(args.store, passphrase(args))
     candidate = builder(args, vault)()
-    if freeze.digests(candidate)["case_digest"] != args.case_digest:
-        sys.exit("that digest is not what these inputs build; read `show` again")
+    found = freeze.digests(candidate)
+    if (found["case_digest"], found["grader_digest"]) != (args.case_digest, args.grader_digest):
+        sys.exit("those digests are not what these inputs build; read `show` again")
     freeze.approve(vault, candidate, args.reviewer)
     print("review recorded")
 
@@ -183,6 +185,7 @@ def parser():
         command.add_argument("--repo", type=Path, default=HERE.parent.parent)
         if name == "approve":
             command.add_argument("--case-digest", required=True)
+            command.add_argument("--grader-digest", required=True)
             command.add_argument("--reviewer", required=True)
     command = add("grade", command_grade, "run a definition's checks over two trees")
     command.add_argument("definition", type=Path)
