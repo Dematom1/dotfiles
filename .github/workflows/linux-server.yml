@@ -1,0 +1,50 @@
+# Builds the agent server (hosts/server.nix) and boots it in a virtual machine:
+# tests/server-vm.nix, plus the bounded check of its update script.
+name: linux-server
+
+on:
+  pull_request:
+    paths: &server-paths
+      - .github/workflows/linux-server.yml
+      - flake.nix
+      - flake.lock
+      - home.nix
+      - hosts/server*.nix
+      - hosts/sandbox.nix
+      - modules/**
+      - packages/**
+      - scripts/server-update.py
+      - scripts/infinitary-record-snapshot.sh
+      - tests/server-*
+  push:
+    branches: [main]
+    paths: *server-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-server:
+    name: linux-server
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Let builds use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: DeterminateSystems/determinate-nix-action@v3
+        with:
+          extra-conf: system-features = nixos-test kvm big-parallel benchmark
+      - name: Check every update and power-cut order
+        run: python3 tests/server-update.py
+      - name: Boot the server in a virtual machine
+        run: nix build --print-build-logs --no-link .#checks.x86_64-linux.server-vm .#nixosConfigurations.sandbox.config.system.build.toplevel

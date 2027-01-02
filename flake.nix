@@ -16,6 +16,12 @@
     home-manager.url = "github:nix-community/home-manager/release-26.05";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
+    # The agent server's nixpkgs: the NixOS release branch, which gets security
+    # fixes and Linux binaries sooner than the -darwin branch above. The server
+    # also moves this input to the branch head at each nightly update
+    # (modules/server-update.nix).
+    nixpkgs-nixos.url = "github:NixOS/nixpkgs/nixos-26.05";
+
     # Terraform releases aren't backported onto the stable release branch
     # above, so the pinned nixpkgs there lags HashiCorp's latest stable by
     # months. This second input exists solely so terraformOverlay (below) can
@@ -72,7 +78,7 @@
     nixpkgs-signoff.url = "github:NixOS/nixpkgs/fc51889f81924f15fba77a3c0b79cfb3f78fe0d4";
   };
 
-  outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs, nixpkgs-unstable, nixpkgs-bun, nixpkgs-signoff, kubernetes-axi, docker-axi, treehouse, hey-cli, dibs }:
+  outputs = inputs@{ self, nix-darwin, nix-homebrew, home-manager, nixpkgs, nixpkgs-nixos, nixpkgs-unstable, nixpkgs-bun, nixpkgs-signoff, kubernetes-axi, docker-axi, treehouse, hey-cli, dibs }:
   let
     supportedSystems = [
       "aarch64-darwin"
@@ -110,6 +116,9 @@
           done
         '';
         claude-swap = final.callPackage ./packages/claude-swap.nix { };
+        # Infinitary's published NixOS recipe, copied unchanged
+        # (scripts/update-infinitary.sh).
+        infinitary = final.callPackage ./packages/infinitary/package.nix { };
         # A Pi extension, not a CLI: home.nix links its entrypoint directory.
         pi-fff = (final.callPackage ./packages/npm-tool.nix { npmRoot = ./packages/npm/pi-fff; }).overrideAttrs (old: {
           npmFlags = [ "--legacy-peer-deps" ];
@@ -181,15 +190,19 @@
     # A Linux host = a per-machine NixOS module (./hosts/<name>.nix) with Home
     # Manager attached for captain's portable shell/CLI environment. Provider
     # agnostic: the host module carries no cloud-vendor assumptions.
-    mkNixosHost = { profile, username, hostModule }: nixpkgs.lib.nixosSystem {
+    nixosModulesFor = { profile, username, hostModule }: [
+      { nixpkgs.overlays = sharedOverlays; }
+      hostModule
+      home-manager.nixosModules.home-manager
+      (hmModule { inherit profile username; })
+    ];
+    mkNixosHost = { nixpkgsInput ? nixpkgs, username, ... }@host: nixpkgsInput.lib.nixosSystem {
       specialArgs = { inherit username; };
-      modules = [
-        { nixpkgs.overlays = sharedOverlays; }
-        hostModule
-        home-manager.nixosModules.home-manager
-        (hmModule { inherit profile username; })
-      ];
+      modules = nixosModulesFor (removeAttrs host [ "nixpkgsInput" ]);
     };
+
+    # The server shares the sandbox's portable Home Manager profile.
+    server = { profile = "sandbox"; username = "captain"; hostModule = ./hosts/server.nix; };
 
     # Standalone Home Manager (no NixOS) so captain's environment also applies
     # on any non-NixOS Linux box (Ubuntu/Debian/etc.) that just has Nix + Home
@@ -270,6 +283,12 @@
           test -f ${pkgs.pi-fff}/${pkgs.pi-fff.extensionPath}/index.ts
           mkdir "$out"
         '';
+      } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        server-vm = import ./tests/server-vm.nix {
+          pkgs = import nixpkgs-nixos { inherit system; config.allowUnfree = true; };
+          serverModules = nixosModulesFor server;
+          inherit (server) username;
+        };
       } // nixpkgs.lib.optionalAttrs pkgs.stdenv.isDarwin {
         # Rebuild must leave an existing Infinitary install and its channel alone.
         infinitary-unmanaged =
@@ -520,6 +539,10 @@
       username = "captain";
       hostModule = ./hosts/sandbox.nix;
     };
+
+    # The always-on agent server: the Infinitary first mate's home. Apply with
+    # `nixos-rebuild switch --flake .#server`.
+    nixosConfigurations.server = mkNixosHost (server // { nixpkgsInput = nixpkgs-nixos; });
 
     # Portable Home Manager for non-NixOS Linux, on both common server arches.
     # `root@<arch>` targets boxes that are only SSH-reachable as root (no captain
