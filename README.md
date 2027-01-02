@@ -3,7 +3,8 @@
 macOS development environment managed with Determinate Nix, nix-darwin, Home
 Manager, an existing Homebrew installation, and `just` recipes for agent tools
 and skills. The same flake also builds a headless Linux AI sandbox server - see
-[Linux sandbox server](#linux-sandbox-server).
+[Linux sandbox server](#linux-sandbox-server) - and the always-on
+[agent server](#agent-server).
 
 ## Supported machines
 
@@ -14,6 +15,7 @@ The flake owns the machine-to-account mapping:
 | `personal` | aarch64-darwin | `laszlohoranszky` | `/Users/laszlohoranszky` | `hosts/personal.nix` | `darwinConfigurations.personal` |
 | `work` | aarch64-darwin | `laszlo` | `/Users/laszlo` | `hosts/work.nix` | `darwinConfigurations.work` |
 | `sandbox` | x86_64-linux | `captain` | `/home/captain` | `hosts/sandbox.nix` | `nixosConfigurations.sandbox` |
+| `sandbox` | x86_64-linux | `captain` | `/home/captain` | `hosts/server.nix` | `nixosConfigurations.server` |
 
 `flake.nix` is the username source of truth. It passes the selected username to
 nix-darwin, which sets `system.primaryUser` and `users.users`, and Home Manager
@@ -681,7 +683,8 @@ The `root@` outputs apply the identical environment to `/root` instead of
 creating a system user; `mkLinuxHome` in `flake.nix` takes the username and
 home directory as overridable arguments (defaulting to `captain`).
 
-`hosts/sandbox.nix` is the NixOS host module:
+`hosts/sandbox.nix` is the NixOS host module. What it shares with the
+[agent server](#agent-server) lives in `modules/linux-base.nix`:
 
 - **SSH** via `services.openssh` with key-based auth only - password and
   keyboard-interactive auth disabled and root login refused. Add `captain`'s
@@ -738,6 +741,8 @@ nix build '.#packages.aarch64-linux.kubernetes-axi'
 nix build '.#packages.aarch64-linux.default'
 nix build '.#checks.aarch64-linux.kubernetes-axi-doctor'
 nix build '.#nixosConfigurations.sandbox.config.system.build.toplevel'
+nix build '.#nixosConfigurations.server.config.system.build.toplevel'
+nix build '.#checks.x86_64-linux.server-vm'
 nix build '.#homeConfigurations."captain@x86_64-linux".activationPackage'
 nix build '.#homeConfigurations."root@x86_64-linux".activationPackage'
 nix build '.#homeConfigurations."captain@aarch64-linux".activationPackage'
@@ -747,6 +752,122 @@ nix build '.#homeConfigurations."root@aarch64-linux".activationPackage'
 Without a Linux builder, these `nix build` commands fail fast with a platform
 mismatch; the real build happens on the Linux host during `nixos-rebuild` /
 `home-manager switch`.
+
+## Agent server
+
+`nixosConfigurations.server` (`hosts/server.nix`) is the always-on machine that
+is the home of the [Infinitary](https://getinfinitary.com/) first mate and runs
+its crew's Linux work, with no screen. It adds to the shared Linux base:
+
+- Tailscale, with Infinitary's connection port (47623) opened on the Tailscale
+  interface. The firewall otherwise admits only SSH, and Docker publishes ports
+  to the server itself unless a container names another address.
+- Infinitary from its published NixOS recipe (`packages/infinitary/package.nix`),
+  polkit and TPM support for its Secrets.
+- KVM with libvirt, Chromium, and `nix-ld` so that downloaded programs such as a
+  project's test browser run.
+- Nightly updates that go back by themselves, and daily database snapshots.
+
+It holds no cluster access or production keys; add none.
+
+`tests/server-vm.nix` boots it in a virtual machine and
+`tests/server-update.py` runs the update script through every power cut. Both run
+in the `linux-server` workflow. A Mac cannot build them.
+
+### Install
+
+1. In the NixOS 26.05 installer, make a GPT disk with a FAT32 EFI partition
+   labelled `ESP` and an ext4 root labelled `nixos`, and mount them at
+   `/mnt/boot` and `/mnt`. Encrypting the root is a choice to make now: without
+   it, someone holding the whole machine can open what Infinitary's Secrets
+   keeps.
+2. Clone this repository and fill in `hosts/server-hardware.nix`: compare with
+   `nixos-generate-config --root /mnt --show-hardware-config`, add your SSH
+   public key, and set `server.hardwareReady = true`.
+3. `sudo nixos-install --flake .#server`, then reboot.
+4. Commit the filled-in file to `main`. Until it is there, the nightly update
+   refuses to install anything.
+5. On the server: `sudo tailscale up`, then clone this repository to
+   `~/Code/dotfiles` and run `sudo nixos-rebuild switch --flake ~/Code/dotfiles#server`
+   once more so the linked files resolve.
+6. Install the agent clients the crew uses, such as Claude Code with its vendor
+   installer, and sign in to GitHub with `gh auth login`.
+
+### Move the first mate to it
+
+Both computers must run the same Infinitary version; see
+[Infinitary's version](#infinitarys-version).
+
+1. On the Mac, open Settings, Devices and add a computer that runs work. Run the
+   command it shows on the server.
+2. On that computer's row, turn on "Runs your first mate" and work through its
+   Ready list. The Mac stays paired: it controls the first mate and still takes
+   work, such as iPhone and Mac builds.
+
+What the move carries and what it leaves:
+
+- It carries the record, knowledge, crew and first mate folders, conversations,
+  the paired devices and what Secrets keeps (confirmed on the Mac).
+- Project folders cross as their Git history. Uncommitted, untracked and ignored
+  files, such as `.env` files, stay behind, as do folders outside a project.
+- Subscriptions, code host and integration sign-ins and website sign-ins stay
+  behind. Sign in again on the server.
+- The server cannot confirm anything itself. Approve Secrets uses from the Mac
+  or a paired phone. Restoring a Secrets backup or starting Secrets over needs a
+  confirmation at the machine, so keep the Mac's copy (below).
+- iPhone and Mac builds and anything that reads the macOS Keychain stay on the
+  Mac.
+
+### Updates and going back
+
+Each night `server-update` builds `nixosConfigurations.server` from this
+repository's `main`, with nixpkgs at the head of `nixos-26.05`, so security
+fixes need no merge. When the result differs from what is running, and it is
+between 3 and 5 AM, the server installs it and restarts once. It keeps the new
+system only if SSH, Tailscale, Docker, the network and Infinitary all work as
+they did before. Otherwise it restarts into the previous one and does not
+install that build again. A system that cannot boot is left behind by the
+reboot, because the firmware's default stays on the old one until the new one
+has passed; a hang that never reboots needs a power cycle.
+
+Whatever reaches `main` runs as root on the server the next night.
+
+```bash
+sudo server-update status       # an open attempt, and systems gone back from
+journalctl -u server-update -u server-update-confirm
+sudo systemctl start server-update   # try now (reboots only inside the window)
+```
+
+To go back by hand, pick an earlier entry in the boot menu, or run
+`sudo nixos-rebuild switch --rollback`. Data is not rolled back.
+
+### Infinitary's version
+
+A Nix install never updates itself, and other computers' windows follow the
+home's version upward only, so keep the server at the version they run:
+
+```bash
+scripts/update-infinitary.sh <version>   # then commit packages/infinitary/package.nix
+```
+
+The nightly update installs it and restarts.
+
+### Backing up the first mate's record
+
+The server holds the only live copy of the record.
+
+1. **Live copy on the Mac.** In Settings, Devices, turn on "Can run your first
+   mate" for the Mac. It keeps a copy that follows every change while it is
+   awake, and can take over if the server is lost. Keep Secrets with that copy
+   when asked. This covers a dead disk or machine.
+2. **Dated snapshots on the server.** `infinitary-record-snapshot.timer` keeps
+   14 daily copies of the record and knowledge databases in
+   `~/infinitary-snapshots`. This covers a damaging change that the live copy
+   would repeat. It does not include crew folders or conversations. To restore,
+   stop Infinitary, copy a snapshot's files over those in `~/.config/infinitary`,
+   delete their `-wal` and `-shm` files and start it.
+
+Nothing leaves the two computers. Losing both at once loses the record.
 
 ## Credentials and authenticated skills
 

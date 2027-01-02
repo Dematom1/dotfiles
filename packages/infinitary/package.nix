@@ -1,0 +1,177 @@
+# Infinitary for NixOS, from its Ubuntu package (docs/linux-packages.md).
+# scripts/linux-recipes.ts fills in the @ fields; never edit a rendered copy
+# by hand. Build it with
+#   nix-build -E 'with import <nixpkgs> {}; callPackage ./package.nix {}'
+# or, from the Ubuntu package in this folder instead of its download,
+#   nix-build -E 'with import <nixpkgs> {}; (callPackage ./package.nix {}).overrideAttrs { src = ./infinitary-0.8.23-linux-amd64.deb; }'
+#
+# Every argument below is a nixpkgs name: callPackage fills each one nixpkgs
+# has, a defaulted one too, and nixpkgs' `src` is an alias that fails when
+# read, so the download is fixed in the derivation and never an argument.
+{
+  lib,
+  stdenv,
+  fetchurl,
+  autoPatchelfHook,
+  makeWrapper,
+  alsa-lib,
+  at-spi2-atk,
+  at-spi2-core,
+  cairo,
+  cups,
+  dbus,
+  expat,
+  git,
+  glib,
+  gtk3,
+  libdrm,
+  libgbm,
+  libGL,
+  libnotify,
+  libsecret,
+  libuuid,
+  libxkbcommon,
+  nspr,
+  nss,
+  pango,
+  systemd,
+  vulkan-loader,
+  wayland,
+  xdg-utils,
+  xvfb,
+  libx11,
+  libxcomposite,
+  libxdamage,
+  libxext,
+  libxfixes,
+  libxrandr,
+  libxscrnsaver,
+  libxtst,
+  libxcb,
+  libxshmfence,
+}:
+
+stdenv.mkDerivation {
+  pname = "infinitary";
+  version = "0.8.23";
+  src = fetchurl {
+    url = "https://downloads.getinfinitary.com/releases/v0.8.23/infinitary-0.8.23-linux-amd64.deb";
+    hash = "sha256-eXqBha1NfddtfPCveXgFHIfQUe4IM61Gl/qQfkzfBN0=";
+  };
+
+  nativeBuildInputs = [
+    autoPatchelfHook
+    makeWrapper
+  ];
+
+  buildInputs = [
+    alsa-lib
+    at-spi2-atk
+    at-spi2-core
+    cairo
+    cups
+    dbus
+    expat
+    glib
+    gtk3
+    libdrm
+    libgbm
+    libnotify
+    libsecret
+    libuuid
+    libxkbcommon
+    nspr
+    nss
+    pango
+    stdenv.cc.cc.lib
+    libx11
+    libxcomposite
+    libxdamage
+    libxext
+    libxfixes
+    libxrandr
+    libxscrnsaver
+    libxtst
+    libxcb
+    libxshmfence
+  ];
+
+  # The package carries glibc code for its chip only; never satisfy a musl library.
+  autoPatchelfIgnoreMissingDeps = [ "libc.musl-x86_64.so.1" ];
+
+  # Loaded by name while the app runs, so autoPatchelf cannot see them.
+  runtimeDependencies = [
+    (lib.getLib libsecret)
+    (lib.getLib systemd)
+    libGL
+    vulkan-loader
+    wayland
+  ];
+
+  unpackPhase = ''
+    runHook preUnpack
+    ar x "$src"
+    tar xf data.tar.*
+    runHook postUnpack
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    mkdir -p "$out/lib" "$out/bin"
+    cp -r opt/infinitary "$out/lib/infinitary"
+    cp -r usr/share "$out/share"
+    # Chromium's sandbox runs through the system's user namespaces on NixOS;
+    # the store holds no setuid helper and no AppArmor profile.
+    rm -f "$out/lib/infinitary/resources/apparmor-profile"
+    # Dawn, onnxruntime's WebGPU backend in the voice helper, dlopens
+    # libvulkan.so.1 from the executable's folder before any search path, so
+    # the wrapper's LD_LIBRARY_PATH never reaches it. Electron's own loader
+    # there looks for drivers only under /etc/xdg and /usr, never NixOS's
+    # /run/opengl-driver, and finds none; nixpkgs' loader looks there.
+    ln -sf ${lib.getLib vulkan-loader}/lib/libvulkan.so.1 "$out/lib/infinitary/libvulkan.so.1"
+    # git: Linux ships no git of its own; the app's crew works through this one.
+    # Xvfb: running work for another computer, the app draws its hidden
+    # windows on a display of its own.
+    makeWrapper "$out/lib/infinitary/infinitary" "$out/bin/infinitary" \
+      --prefix PATH : ${
+        lib.makeBinPath [
+          git
+          xdg-utils
+          xvfb
+        ]
+      } \
+      --prefix LD_LIBRARY_PATH : ${
+        lib.makeLibraryPath [
+          # koffi's native module dlopens libsecret; the executable's runpath
+          # alone does not reach that module's lookup.
+          libsecret
+          glib
+          libGL
+          vulkan-loader
+        ]
+      }
+    # Firstmate 3000's command, which this package takes the place of
+    # (docs/linux-packages.md, "Arch, Omarchy and NixOS").
+    ln -s "$out/bin/infinitary" "$out/bin/firstmate-3000"
+    # Your own command by its short name, and its old name for one release
+    # (docs/linux-packages.md, "Your own command").
+    ln -s "$out/lib/infinitary/resources/axi-bin/infinitary-axi" "$out/bin/infinitary-axi"
+    ln -s "$out/lib/infinitary/resources/axi-bin/infinitary-inbox-axi" "$out/bin/infinitary-inbox-axi"
+    substituteInPlace "$out/share/applications/infinitary.desktop" \
+      --replace-fail "/opt/infinitary/infinitary" "$out/bin/infinitary"
+    # What the app's update notice reads (src/core/update/linuxInstall.ts): a
+    # Nix package of its own channel, updated with nix-env.
+    printf 'nix\n' > "$out/lib/infinitary/resources/package-type"
+    printf '%s\n' '{"schemaVersion":1,"channel":"stable","version":"0.8.23"}' > "$out/lib/infinitary/resources/update-channel.json"
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "Your own AI studio: a first mate and crew that work for you";
+    homepage = "https://getinfinitary.com/";
+    license = lib.licenses.mit;
+    mainProgram = "infinitary";
+    platforms = [ "x86_64-linux" ];
+    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+  };
+}
