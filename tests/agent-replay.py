@@ -658,11 +658,15 @@ class Reading(Temp):
             "private-source": ("PGPASSWORD=x psql -c 'select 1'", "/opt/homebrew/bin/psql app",
                                "kubectl exec -n app pod -- psql", "bash -lc 'psql -c 1'", "sudo -u postgres psql",
                                "docker exec -it db psql", "ssh host 'psql app'", "timeout 5 gws mail list",
-                               "x=$(doppler secrets get A)"),
+                               "x=$(doppler secrets get A)", "echo 'select 1'|psql|head", "bash -c 'x|psql'",
+                               "ssh host 'cat q.sql|psql'", 'echo "$(op read x)"'),
             "secret-file": ("cat .env", "source ./.env", "set -a; . .env", "head -3 deploy/prod.tfvars",
                             "grep KEY < .env", "base64 certs/server.pem"),
             None: ("ls docs/security", "git log --grep psql", "brew install psql-client", "cat .env.example",
-                   "grep -r process.env src", "jq .key data.json", "infinitary-secrets-axi"),
+                   "grep -r process.env src", "jq .key data.json", "infinitary-secrets-axi",
+                   # A real jq filter that names one of the five watched inputs among others.
+                   """jq '.nodes | to_entries[] | select(.key|test("treehouse|hey|dibs"))' flake.lock""",
+                   "grep -E 'op|security' notes.md"),
         }
         for problem, commands in cases.items():
             for command in commands:

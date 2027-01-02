@@ -23,6 +23,10 @@ PRIVATE_COMMAND = re.compile(
     r"|[A-Za-z_]\w*=(?>(?:\"[^\"]*\"|'[^']*'|[^\s\"'])*)\s+)*"
     r"(?:[^\s;&|\"'=]*/)?"
     r"(?:hey|gws|gws-axi|gmail|slack|slack-axi|op|doppler|security|pg-axi|psql)(?![\w./-])")
+# A quoted run of words joined by bars, as in grep -E "op|hey", is a search pattern, not a pipeline.
+ALTERNATION = re.compile(r"""(["'])[\w.^$*+?-]+(?:\|[\w.^$*+?-]+)+\1""")
+# Where a quoted string is itself run, its bars are pipes after all.
+QUOTE_RUNS = re.compile(r"\b(?:ssh|eval|(?:ba|z|da)?sh\s+-[a-z]*c)\b")
 # A shell command that prints or copies a file that can hold values.
 SECRET_READ = re.compile(
     r"(?:\b(?:cat|head|tail|less|more|source|grep|rg|awk|sed|cut|cp|base64|xxd|strings|sort|jq|yq)\b|(?<![\w<])<(?!<)|(?:^|[;&|]\s*)\.(?=\s))"
@@ -34,6 +38,12 @@ PRIVATE_FILE = re.compile(r"(?:^|/)(?:\.env[^/]*|[^/]*\.(?:tfvars|tfstate|pem|ke
 
 class Refused(ValueError):
     pass
+
+
+def runs_private(command):
+    if not QUOTE_RUNS.search(command):
+        command = ALTERNATION.sub('""', command)
+    return bool(PRIVATE_COMMAND.search(command))
 
 
 def read_tasks(path):
@@ -170,7 +180,7 @@ def read_session(path, task_id):
                     calls[block.get("id")] = turn
                     given = block.get("input") or block.get("arguments") or {}
                     commands = [str(given.get(key, "")) for key in ("command", "cmd")]
-                    if PRIVATE_TOOL.search(str(block.get("name"))) or any(map(PRIVATE_COMMAND.search, commands)):
+                    if PRIVATE_TOOL.search(str(block.get("name"))) or any(map(runs_private, commands)):
                         session.problems.add("private-source")
                     if any(PRIVATE_FILE.search(str(given.get(key, ""))) for key in ("file_path", "path")) \
                             or any(map(SECRET_READ.search, commands)):
