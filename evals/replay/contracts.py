@@ -27,6 +27,11 @@ SHAPES = {
     },
     # Hidden checks, kept apart from the input.
     "replay-grader/1": {"case_id": str, "case_digest": str, "files": list},
+    # Written once, before the first attempt: what the study may run and how it will be read.
+    "replay-lock/1": {
+        "study_id": str, "split": str, "pilot_study_id": str, "roster_digest": str,
+        "treatment": dict, "cases": dict,
+    },
     "replay-review/1": {
         "case_digest": str, "grader_digest": str, "reviewer": str, "privacy": bool,
         "fidelity": bool,

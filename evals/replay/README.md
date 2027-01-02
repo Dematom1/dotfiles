@@ -1,4 +1,4 @@
-# Private replay cases
+# Private replay studies
 
 The [failure eval](../agent/README.md) replays invented cases of known failures. This one builds
 cases from real agent work on this computer, to measure what one instruction, skill, tool or MCP
@@ -6,7 +6,7 @@ server changes. This folder holds only the program, its formats and one worked e
 this repository's public history. Real cases live in an encrypted store outside git and are never
 committed.
 
-This is the compiler. Running trials and reporting results are separate programs that read the
+This is the compiler and the report. Running trials is a separate program that reads and writes the
 records in `contracts.py`.
 
 ```sh
@@ -18,6 +18,12 @@ just replay approve <definition> ... --case-digest <d> --grader-digest <g> --rev
 just replay export <definition> --binding b.json --register r.json
 just replay grade <definition> <tree before> <tree after>
 just replay purge [--case <id> | --all]
+
+just replay plan                                      # runs, tokens and families of the study
+just replay lock pilot --split development --manifests m.json
+just replay power pilot                               # families the pilot says the test needs
+just replay lock study --split test --manifests m.json --pilot pilot
+just replay report study
 ```
 
 Nothing here calls a model. Each command runs inside the macOS sandbox with the network denied
@@ -82,11 +88,63 @@ A family gives one case, and a frozen case and its hidden checks cannot be repla
 
 Only instruction treatments are frozen so far; a skill, tool or MCP definition is refused.
 
+## Sizing a study
+
+`study.toml` holds the population (`mix` or `target`), the effect to detect, the roster sizes, the
+limits a result is held to and the figures `plan` scales. Families needed is
+`ceil(7.85 × variance / gain²)`, for 80% power at a two-sided 5%. Before the pilot the variance
+comes from the [failure suite's](../agent/README.md) saved scores: 52 cases, five attempts each.
+The variance of their differences (0.14763) less the luck within cases leaves 0.13302 between
+cases; at two attempts per arm that is 0.170, so 134 independent families for 10 points, 60 for 15
+and 533 for 5. Those were invented cases and several changes at once, so this only sizes the study.
+
+The pilot's variance can raise the families needed, never lower them. What counts is Kish's
+effective number, `(Σw)² / Σw²`: unequal weights are worth fewer families than there are, and
+repeated attempts add none. The figure assumes families are independent and does not simulate the
+draw.
+
+## Locking
+
+`lock` fixes a study before its first attempt: the roster (so the unseen set and stopping rules),
+the one change, and for each case the digests of the case, its checks and the two launch manifests
+the runner computed (`--manifests`: `{case_id: {"A": digest, "B": digest}}`). A test study is
+refused without a complete pilot of the same roster and change, with too few frozen families, or
+on an unseen set another study has already opened. The lock expires with the store's entries.
+
+The runner records planned attempts as 1 to `attempts`, attempt `n` of both arms being a pair. If
+the infrastructure lost an arm of pair `n`, the pair may be run again once, as attempt
+`attempts + n` of both arms.
+
+## Reading a report
+
+- `decision`: `benefit` or `harm` when the 95% interval is wholly above or below zero,
+  `inconclusive` otherwise (which is not "no effect"), and `no claim` with every reason when the
+  pilot is missing, an attempt was never recorded, the families are too few or missing verdicts
+  could change the answer.
+- `success`: B's pass fraction less A's per family, averaged with the draw's weights. Whole families
+  are resampled within strata (`n-1` of `n`, rescaled). `worst_case` and `best_case` count every
+  missing verdict against and for the change.
+- `harm`: violations by arm, and unrelated work with each family counted once. "No material harm"
+  needs the lower bound above -5 points and at least 72 such families: with fewer, even none
+  getting worse cannot rule out losing 5%.
+- `allowance`: every recorded attempt, lost and replaced ones too. More than 10% higher tokens or
+  seconds per success is flagged. `replay-trial/1` does not carry retries, wrong calls,
+  clarification requests or queue time, so the report names them as not recorded.
+- `rollout.blockers`: why not to adopt the change. Nothing is ever enabled by a report.
+
+A report is refused outright when an attempt ran under another manifest (drift: separate the
+versions, never splice them), case or checks than locked, or breaks the rerun rule.
+
+No model judge exists here and none is on: a verdict comes from deterministic checks, and what
+they cannot settle is `unscorable`. A judge may be added only for a rubric with at least 50
+untouched human labels (20 accepts and 20 rejects), at least 90% agreement, at most 5% false
+approvals among rejects and at most 5% order reversals.
+
 ## The store
 
 `~/Library/Application Support/AgentReplay`, yours alone, outside git and synced folders, and
 excluded from backups. Input, provenance, hidden checks, review, roster and trial ledger are
-separate entries, each encrypted and authenticated with a key made from your passphrase (typed,
+separate entries, as is a study's lock, each encrypted and authenticated with a key made from your passphrase (typed,
 or `--key-file`). Nothing keeps the passphrase. An entry lasts 30 days at most and rebuilding it
 does not extend that. An expired entry cannot be read and is deleted the next time a command opens
 the store, or by the daily `purge` job that `home.nix` installs on macOS, which needs no key.
@@ -100,4 +158,4 @@ the store, or by the daily `purge` job that `home.nix` installs on macOS, which 
 - Relevance is a label a person sets. Unlabelled families cannot be diagnostic cases.
 - The example is development only: it has been read and discussed.
 
-Tests: `./tests/agent-replay.py`.
+Tests: `./tests/agent-replay.py` and `./tests/agent-replay-report.py`.

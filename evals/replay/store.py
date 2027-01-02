@@ -22,7 +22,7 @@ import contracts
 
 DEFAULT_ROOT = Path.home() / "Library" / "Application Support" / "AgentReplay"
 MAX_DAYS = 30
-KINDS = ("input", "provenance", "grader", "review", "roster", "trial")
+KINDS = ("input", "provenance", "grader", "review", "roster", "lock", "trial")
 # Folders a sync client copies elsewhere, and temporary folders other accounts can read.
 SYNCED = ("Library/Mobile Documents", "Library/CloudStorage", "Dropbox", "Google Drive", "OneDrive",
           "Desktop", "Documents")
@@ -189,9 +189,9 @@ class Store:
     def put_roster(self, roster):
         """A roster that cases, reviews or trials were built on is sealed: drawing again would let
         what was seen choose what stays unseen."""
-        if any(self.names(kind) for kind in ("input", "review", "trial")) \
+        if any(self.names(kind) for kind in ("input", "review", "lock", "trial")) \
                 and contracts.digest(self.get("roster", "roster")) != contracts.digest(roster):
-            raise Refused("the roster is sealed while cases, reviews or trials are stored")
+            raise Refused("the roster is sealed while cases, reviews, locks or trials are stored")
         self.put("roster", "roster", roster)
 
     # ------------------------------------------------------------ the trial ledger

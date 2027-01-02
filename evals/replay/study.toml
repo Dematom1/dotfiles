@@ -9,3 +9,27 @@ development = 20              # the pilot: everything tuning may look at
 pilot_attempts = 3
 attempts = 2
 seed = "replay-1"
+
+# What the variance is assumed to be until the pilot measures it, and the least it is ever taken
+# to be. From the failure suite's saved scores (../agent/scores/*-sonnet-5.5.json): how much a
+# change's effect differs between cases, and the two arms' summed luck within a case.
+[planning]
+between_variance = 0.13302
+within_variance = 0.07308
+
+[limits]
+alpha = 0.05                  # two-sided
+power = 0.80
+resamples = 10000
+off_target_points = 5         # unrelated work's lower bound must stay above minus this
+cost_increase = 0.10          # more tokens or time per success than this is flagged
+
+# A scenario for `just replay plan`: the mean of the first ten replies of 297 past Sonnet 5.6
+# sessions, the failure suite's time per run, and the ceilings of one attempt.
+[budget]
+replies = 10
+new_tokens = 118416           # input, cache writes and output
+cache_read_tokens = 788717
+seconds = 30
+limit_replies = 24
+limit_seconds = 600
