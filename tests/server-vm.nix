@@ -66,7 +66,7 @@ pkgs.testers.runNixOSTest {
     # Updates to try, each built on the system under test.
     specialisation = {
       unhealthy.configuration.virtualisation.docker.enable = lib.mkForce false;
-      broken-switch.configuration.environment.etc."server-hardware-ready".enable = lib.mkForce false;
+      not-ready.configuration.environment.etc."server-hardware-ready".enable = lib.mkForce false;
       unbootable.configuration.boot.kernelParams = [ "rdinit=/does-not-exist" ];
       good.configuration.environment.etc."update-marker".text = "good";
     };
@@ -93,14 +93,16 @@ pkgs.testers.runNixOSTest {
         server.wait_for_unit("docker.service")
         server.wait_for_unit("home-manager-${username}.service")
 
-    def apply(system):
-        # The update reboots the machine under the shell that starts it.
+    def apply(system, boots=1):
+        # The update reboots the machine under the shell that starts it. A system
+        # that boots and fails its checks is restarted a second time.
         server.succeed(
             "systemd-run --no-block --collect --setenv=SERVER_UPDATE_DEADLINE=120 "
             f"/run/current-system/sw/bin/server-update apply {system}"
         )
-        server.connected = False
-        server.connect()
+        for _ in range(boots):
+            server.connected = False
+            server.connect()
         server.wait_for_unit("multi-user.target")
         server.wait_until_succeeds("test ! -e /var/lib/server-update/pending", timeout=600)
 
@@ -110,7 +112,7 @@ pkgs.testers.runNixOSTest {
     updates = f"{base}/specialisation"
 
     with subtest("only key logins, and only SSH and Infinitary through the firewall"):
-        sshd = server.succeed("sshd -T")
+        sshd = server.succeed("sshd -T").lower()
         assert "passwordauthentication no" in sshd and "permitrootlogin no" in sshd, sshd
         rules = server.succeed("iptables-save; nft list ruleset 2>/dev/null || true")
         assert "47623" in rules and "tailscale0" in rules, rules
@@ -153,16 +155,14 @@ pkgs.testers.runNixOSTest {
         server.succeed("ls /home/${username}/infinitary-snapshots/*/firstmate.db")
 
     with subtest("a system that is not filled in is refused"):
-        server.fail(f"server-update apply {updates}/broken-switch")
+        server.fail(f"server-update apply {updates}/not-ready")
         assert current() == base and state() == {"pending": None, "rejected": []}, state()
 
     with subtest("an unhealthy update goes back"):
         bad = server.succeed(f"readlink -f {updates}/unhealthy").strip()
-        apply(bad)
-        # Confirming it failed, restoring and rebooting follow the first boot.
-        server.wait_until_succeeds(f"test $(readlink -f /run/current-system) = {base}", timeout=600)
-        server.connect()
+        apply(bad, boots=2)
         wait_healthy()
+        assert current() == base, current()
         assert state() == {"pending": None, "rejected": [bad]}, state()
         server.succeed(f"server-update apply {bad} | grep -q skipping")
 
