@@ -8,8 +8,7 @@ let
   serverUpdate = pkgs.writeShellScriptBin "server-update" ''
     export SERVER_UPDATE_USER=${lib.escapeShellArg username}
     export PATH=${lib.makeBinPath [
-      config.nix.package pkgs.systemd pkgs.coreutils pkgs.curl pkgs.iproute2
-      pkgs.git config.virtualisation.docker.package
+      config.nix.package pkgs.systemd pkgs.coreutils pkgs.curl pkgs.git config.virtualisation.docker.package
     ]}
     exec ${lib.getExe pkgs.python311} ${../scripts/server-update.py} "$@"
   '';

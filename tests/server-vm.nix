@@ -47,6 +47,7 @@ pkgs.testers.runNixOSTest {
     server.hardwareReady = lib.mkForce true;
     server.sshKeys = lib.mkForce [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl test" ];
     server.update.window = "";
+    environment.systemPackages = [ pkgs.jq ];
     hardware.enableRedistributableFirmware = lib.mkForce false;
     systemd.timers.server-update.wantedBy = lib.mkForce [ ];
     systemd.services.server-update-confirm.environment = {
@@ -86,6 +87,12 @@ pkgs.testers.runNixOSTest {
     def state():
         return json.loads(server.succeed("server-update status"))
 
+    def wait_for_infinitary():
+        server.wait_until_succeeds(as_captain(f"systemctl --user is-active {UNIT}"), timeout=300)
+        server.wait_until_succeeds(
+            as_captain("infinitary status --json") + " | jq -e '.running == true'", timeout=300
+        )
+
     def wait_healthy():
         server.wait_for_unit("multi-user.target")
         server.wait_for_unit("sshd.service")
@@ -119,7 +126,11 @@ pkgs.testers.runNixOSTest {
 
     with subtest("Infinitary starts as the first mate's home with no screen"):
         server.succeed(as_captain("infinitary start-at-boot"))
-        server.wait_until_succeeds("ss -Hltn | grep -q :47623", timeout=300)
+        wait_for_infinitary()
+        # The connection port opens once a device is paired or a link waits. The
+        # link itself is a one-use key, so it stays out of the log.
+        server.wait_until_succeeds(as_captain("infinitary link >/dev/null"), timeout=120)
+        server.wait_until_succeeds("ss -Hltn | grep -q :47623", timeout=120)
         server.log(server.succeed(as_captain("infinitary status")))
         unit = server.succeed(f"cat /home/${username}/.config/systemd/user/{UNIT}")
         server.log(unit)
@@ -183,6 +194,6 @@ pkgs.testers.runNixOSTest {
         wait_healthy()
         assert current() == good, current()
         server.succeed("grep -qx good /etc/update-marker")
-        server.wait_until_succeeds("ss -Hltn | grep -q :47623", timeout=300)
+        wait_for_infinitary()
   '';
 }

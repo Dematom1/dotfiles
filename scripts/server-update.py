@@ -33,7 +33,6 @@ SETTLE = float(ENV.get("SERVER_UPDATE_SETTLE", "60"))
 
 RUN_UNIT = "com.getinfinitary.infinitary.run.service"
 WORK_UNIT = "com.getinfinitary.infinitary.work.service"
-PORT = 47623
 
 
 def log(message):
@@ -59,13 +58,6 @@ def user_active(unit):
     return quiet("systemctl", "--user", "-M", f"{USER}@", "is-active", unit).returncode == 0
 
 
-def infinitary_healthy():
-    """The first mate's home with its port open, or the service that takes work."""
-    if user_active(RUN_UNIT):
-        return f":{PORT} " in quiet("ss", "-Hltn").stdout
-    return user_active(WORK_UNIT)
-
-
 CHECKS = {
     "ssh": lambda: active("sshd.service"),
     "tailscale": lambda: active("tailscaled.service"),
@@ -73,7 +65,10 @@ CHECKS = {
     "network": lambda: quiet(
         "curl", "-fsS", "-m", "20", "-o", "/dev/null", "https://cache.nixos.org/nix-cache-info"
     ).returncode == 0,
-    "infinitary": infinitary_healthy,
+    # The first mate's home, or the service that takes work for it. Not the
+    # connection port: Infinitary opens it only while a device is paired or a
+    # link waits.
+    "infinitary": lambda: user_active(RUN_UNIT) or user_active(WORK_UNIT),
 }
 
 
